@@ -1,8 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 [Serializable]
 public class Configuration : IPluginConfiguration

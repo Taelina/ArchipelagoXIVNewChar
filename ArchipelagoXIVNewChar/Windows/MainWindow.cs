@@ -4,9 +4,9 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
-namespace SamplePlugin.Windows;
+namespace ArchipelagoXIVNewChar.Windows;
 
-internal sealed class MainWindow(Plugin plugin) : Window("FFXIV Archipelago")
+internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar###FFXIV Archipelago")
 {
     private string password = "";
     private string checkFilter = "";
@@ -113,13 +113,13 @@ internal sealed class MainWindow(Plugin plugin) : Window("FFXIV Archipelago")
             var done = tracker.IsChecked(check.Id);
             if (done && hideChecked)
                 continue;
-            if (currentJobOnly && check.Job != track)
+            if (currentJobOnly && !check.MatchesJob(plugin.Job, track))
                 continue;
             var name = tracker.LocationName(check);
             if (checkFilter.Length > 0 &&
                 !name.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
                 !check.Zone.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
-                !check.Job.Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
+                !check.JobLabel.Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
             var pending = tracker.IsPending(check.Id);
             var blocker = done || pending ? null : tracker.Blocker(check);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net.WebSockets;
@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 internal sealed class ArchipelagoConnection : IDisposable
 {

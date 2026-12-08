@@ -1,9 +1,14 @@
 """ARR milestone and duty catalog. Numeric Archipelago IDs remain stable."""
 
+from .dawntrail import DT_CLEAR_PROVES_EARLIER, DT_DUTIES, DT_SOURCES, QUEEN_DUTY, dt_overworld
+from .endwalker import EW_CLEAR_PROVES_EARLIER, EW_CRITERION_DUTIES, EW_DUTIES, EW_SOURCES, EW_VARIANT_DUTIES, ew_overworld
+from .heavensward import HW_DUTIES, HW_SOURCES, THORDAN_DUTY, hw_overworld
 from .overworld import fate_checks, overworld_checks
 from .optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES, optional_duty_rows
 from .production import production_permit_items
 from .quest_catalog import JOB_BASE, JOB_TRACKS, START_ROUTES, quest_check_id
+from .shadowbringers import HADES_DUTY, SHB_CLEAR_PROVES_EARLIER, SHB_DUTIES, SHB_SOURCES, shb_overworld
+from .stormblood import SB_CLEAR_PROVES_EARLIER, SB_DUTIES, SB_SOURCES, SHINRYU_DUTY, sb_overworld
 
 BASE_ID = 0xFF1400
 CAP = "MRD / WAR +5 Levels"
@@ -24,6 +29,10 @@ DUTY_ACCESS = BASE_ID + 8
 GOAL = BASE_ID + 62
 ULTIMA_GOAL = BASE_ID + 161
 VISHAP_GOAL = BASE_ID + 190
+QUEEN_GOAL = BASE_ID + 0xA000 + QUEEN_DUTY * 16 + 1
+THORDAN_GOAL = BASE_ID + 0xA000 + THORDAN_DUTY * 16 + 1
+SHINRYU_GOAL = BASE_ID + 0xA000 + SHINRYU_DUTY * 16 + 1
+HADES_GOAL = BASE_ID + 0xA000 + HADES_DUTY * 16 + 1
 
 # Location offset, duty name, ContentFinderCondition ID, InstanceContent ID,
 # minimum level, entrance zone, and encounters in game order.
@@ -102,6 +111,7 @@ REGION_NAMES = (
     "The Waking Sands", "Ul'dah", "Upper La Noscea",
     "Limsa Lominsa", "Middle La Noscea",
     "Wolves' Den Pier", "The Gold Saucer", "Mist", "The Lavender Beds", "The Goblet",
+    *HW_SOURCES, *SB_SOURCES, *SHB_SOURCES, *EW_SOURCES, *DT_SOURCES,
 )
 CAPE_WESTWIND = BASE_ID + 195
 ITEMS = {name: BASE_ID + index for index, name in enumerate(
@@ -109,6 +119,7 @@ ITEMS = {name: BASE_ID + index for index, name in enumerate(
 )}
 ITEMS.update({name: BASE_ID + 0x100 + offset for offset, name, *_ in ALL_DUTIES if name not in ITEMS})
 ITEMS.update({name: BASE_ID + offset for offset, name, *_ in optional_duty_rows(OPTIONAL_DUTIES)})
+ITEMS.update({duty.title: BASE_ID + duty.offset for duty in HW_DUTIES + SB_DUTIES + SHB_DUTIES + EW_DUTIES + DT_DUTIES})
 ITEMS.update({zone: BASE_ID + 0x300 + index for index, zone in enumerate(REGION_NAMES) if zone not in ITEMS})
 JOB_ITEMS = {"MRD": CAP, "CUL": CUL, **{job: f"{job} +5 Levels" for job in JOB_TRACKS}}
 ITEMS.update({JOB_ITEMS[job]: JOB_BASE + index for index, job in enumerate(JOB_TRACKS)})
@@ -120,11 +131,14 @@ NATIVE_REQUIREMENTS = {
        for offset, name, *_ in ALL_DUTIES},
     **{name: (BASE_ID + offset, f"{name}'s native Duty Finder unlock")
        for offset, name, *_ in optional_duty_rows(OPTIONAL_DUTIES)},
+    **{duty.title: (BASE_ID + duty.offset, f"{duty.title}'s native Duty Finder unlock")
+       for duty in HW_DUTIES + SB_DUTIES + SHB_DUTIES + EW_DUTIES + DT_DUTIES},
 }
 
 
 def catalog(fates, dungeons=(), vishap=False, route=START_ROUTES["marauder"], prototype=False, company=1,
-            optional_duties=()):
+            optional_duties=(), hw_duties=(), heavensward=False, sb_duties=(), post_sb=False, shb_duties=(),
+            ew_duties=(), dt_duties=(), post_dt=False):
     def row(offset, name, kind, zone, level=1, job=route.job, items=(), checks=(), **game_data):
         return dict(id=BASE_ID + offset, name=name, kind=kind, zone=zone, level=level,
                     job=job, items=[ITEMS[item] for item in items], checks=list(checks), **game_data)
@@ -187,4 +201,43 @@ def catalog(fates, dungeons=(), vishap=False, route=START_ROUTES["marauder"], pr
             rows.append(row(offset + index, f"{name} — {boss}", "boss", name, level, items=(name,),
                             checks=(BASE_ID + offset + index - 1,), duty_id=duty, enemies=enemies,
                             final_boss=index == len(bosses), duty_clear_proves_boss=duty < 56))
+    if heavensward:
+        rows.extend(hw_overworld(row, fates))
+    if sb_duties:
+        rows.extend(sb_overworld(row, fates, post_sb))
+    if shb_duties:
+        rows.extend(shb_overworld(row, fates))
+    if ew_duties:
+        rows.extend(ew_overworld(row, fates))
+    if dt_duties:
+        rows.extend(dt_overworld(row, fates, post_dt))
+    expansion_duties = hw_duties + sb_duties + shb_duties + ew_duties + dt_duties
+    if expansion_duties:
+        final_bosses.update({duty.id: BASE_ID + duty.offset + len(duty.bosses) for duty in expansion_duties
+                             if duty.id not in EW_VARIANT_DUTIES and duty.id != 1066})
+        variants = {duty.id: [BASE_ID + duty.offset + index for index in range(2, len(duty.bosses) + 1)]
+                    for duty in ew_duties if duty.id in EW_VARIANT_DUTIES}
+        variants.update({duty.id: [BASE_ID + duty.offset + index for index in range(3, len(duty.bosses) + 1)]
+                         for duty in dt_duties if duty.id == 1066})
+        for duty in expansion_duties:
+            prerequisites = [quest_check_id(duty.start_quest)]
+            if duty.previous_duty in final_bosses:
+                prerequisites.append(final_bosses[duty.previous_duty])
+            access = row(duty.offset, f"Unlock {duty.title} in Duty Finder", "duty_access", duty.zone,
+                         duty.level, checks=prerequisites, duty_id=duty.id, instance_id=duty.instance)
+            if (variant := EW_CRITERION_DUTIES.get(duty.id, 1066 if duty.id == 1084 else None)) in variants:
+                access["any_checks"] = variants[variant]
+            rows.append(access)
+            for index, (boss, enemies) in enumerate(duty.bosses, 1):
+                multiple_openers = duty.id == 1066
+                branching = duty.id in EW_VARIANT_DUTIES or multiple_openers
+                previous = min(index - 1, 1) if branching else index - 1
+                rows.append(row(duty.offset + index, f"{duty.title} — {boss}", "boss", duty.title,
+                                duty.level, items=(duty.title,), checks=(BASE_ID + duty.offset + (0 if multiple_openers else previous),),
+                                **({"any_checks": [BASE_ID + duty.offset + opener for opener in (1, 2)]}
+                                   if multiple_openers and index > 2 else {}),
+                                duty_id=duty.id, enemies=enemies, final_boss=not branching and index == len(duty.bosses),
+                                duty_clear_proves_boss=duty.instance < 100 or duty.id in (137, 148)
+                                or duty.id in SB_CLEAR_PROVES_EARLIER or duty.id in SHB_CLEAR_PROVES_EARLIER
+                                or duty.id in EW_CLEAR_PROVES_EARLIER or duty.id in DT_CLEAR_PROVES_EARLIER))
     return rows

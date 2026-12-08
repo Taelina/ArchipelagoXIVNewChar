@@ -1,4 +1,4 @@
-"""Build the installable ARR world using Python's standard library."""
+"""Build the installable FFXIV world using Python's standard library."""
 
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         archive.write(source, source.relative_to(root))
     archive.writestr("archipelago.json", json.dumps({
         "game": "FFXIV New Character",
-        "world_version": "0.11.0",
+        "world_version": "0.16.0",
         "minimum_ap_version": "0.6.9",
         "version": 7,
         "compatible_version": 7,

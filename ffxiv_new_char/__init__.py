@@ -7,13 +7,39 @@ from worlds.AutoWorld import World
 
 from .catalog import (
     ALL_DUTIES, BASE_DUTIES, BASE_ID, CUL, DUNGEONS, FILLER, ITEMS, NATIVE_REQUIREMENTS,
-    GOAL, JOB_ITEMS, TRAPS, ULTIMA_GOAL, VISHAP_GOAL, catalog,
+    GOAL, HADES_GOAL, QUEEN_GOAL, JOB_ITEMS, SHINRYU_GOAL, THORDAN_GOAL, TRAPS, ULTIMA_GOAL, VISHAP_GOAL, catalog,
+)
+from .dawntrail import (DT_BASE_OPTIONALS, DT_DUTIES, DT_JOB_START, DT_JOB_UNLOCK_QUEST,
+                         DT_OPTIONAL_DUNGEONS, DT_OPTIONAL_DUTIES, DT_OPTIONAL_RAIDS, DT_OPTIONAL_TRIALS,
+                         DT_PATCH_STORY_DUTIES, DT_SOURCES, DT_STORY_DUTIES, THRALL_QUEST)
+from .endwalker import (
+    COLIBRI_QUEST, EW_BASE_OPTIONALS, EW_DUTIES, EW_JOB_START, EW_JOB_UNLOCK_QUEST, EW_OPTIONAL_DUNGEONS,
+    EW_OPTIONAL_DUTIES, EW_OPTIONAL_RAIDS, EW_OPTIONAL_TRIALS, EW_PATCH_STORY_DUTIES, EW_SOURCES,
+    EW_STORY_DUTIES, ZENOS_QUEST,
 )
 
+from .heavensward import (
+    GRYNEWAHT_QUEST, HW_DUSK_VIGIL, HW_DUTIES, HW_JOB_START, HW_JOB_UNLOCK_QUEST, HW_OPTIONAL_DUNGEONS,
+    HW_OPTIONAL_DUTIES, HW_OPTIONAL_RAIDS, HW_OPTIONAL_TRIALS, HW_PATCH_STORY_DUTIES, HW_SOURCES, HW_STORY_DUTIES,
+)
 from .overworld import MAX_FATES, fate_checks
 from .optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES, OPTIONAL_DUTY_NAMES, OPTIONAL_PRESETS
 from .production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS, production_checks
 from .quest_catalog import GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id
+from .shadowbringers import (
+    LUNAR_IFRIT_QUEST, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_JOB_START, SHB_JOB_UNLOCK_QUEST,
+    SHB_OPTIONAL_DUNGEONS, SHB_OPTIONAL_DUTIES, SHB_OPTIONAL_RAIDS, SHB_OPTIONAL_TRIALS,
+    SHB_PATCH_STORY_DUTIES, SHB_SOURCES, SHB_STORY_DUTIES,
+)
+from .stormblood import (
+    BLUE_MAGE_AVAILABLE_QUEST, ELIDIBUS_QUEST, SB_DUTIES, SB_JOB_START, SB_JOB_UNLOCK_QUEST, SB_OPTIONAL_DUNGEONS,
+    SB_OPTIONAL_DUTIES, SB_OPTIONAL_RAIDS, SB_OPTIONAL_TRIALS, SB_PATCH_STORY_DUTIES,
+    SB_SHISUI, SB_SOURCES, SB_STORY_DUTIES,
+)
+
+STANDALONE_JOB_START = HW_JOB_START | SB_JOB_START | SHB_JOB_START | EW_JOB_START | DT_JOB_START | {"BST": 1}
+STANDALONE_JOB_QUESTS = HW_JOB_UNLOCK_QUEST | SB_JOB_UNLOCK_QUEST | SHB_JOB_UNLOCK_QUEST | EW_JOB_UNLOCK_QUEST | DT_JOB_UNLOCK_QUEST | {"BST": 71026}
+STANDALONE_JOB_ITEM_GATES = STANDALONE_JOB_QUESTS | {"BLU": BLUE_MAGE_AVAILABLE_QUEST, "BST": 70058}
 
 
 class StartingClass(Choice):
@@ -31,7 +57,7 @@ class StartingClass(Choice):
 
 
 class FatesPerZone(Range):
-    """The same number of FATE checks in every ARR field zone in the seed."""
+    """The same number of FATE checks in every supported field zone in the seed."""
     display_name = "FATEs per Zone"
     range_start = 0
     range_end = MAX_FATES
@@ -50,11 +76,21 @@ class SyncedDuties(Toggle):
 
 
 class ArrGoal(Choice):
-    """Stop at Ultima Weapon or Vishap. Prototype mode keeps the short test routes."""
-    display_name = "ARR Goal"
+    """Choose a story cutoff from Ultima Weapon through Thrall Subjugator. Prototype keeps the short test routes."""
+    display_name = "Story Goal"
     option_prototype = 0
     option_ultima_weapon = 1
     option_pre_heavensward = 2
+    option_heavensward = 3
+    option_pre_stormblood = 4
+    option_stormblood = 5
+    option_pre_shadowbringers = 6
+    option_shadowbringers = 7
+    option_pre_endwalker = 8
+    option_endwalker = 9
+    option_pre_dawntrail = 10
+    option_dawntrail = 11
+    option_pre_evercold = 12
     default = 1
 
 
@@ -81,8 +117,18 @@ class CraftingGatheringProgression(Toggle):
 
 
 class Fishing(DefaultOnToggle):
-    """Include Fisher, its ARR quests, and fishing item checks."""
+    """Include Fisher, its quests, and fishing item checks."""
     display_name = "Include Fishing"
+
+
+class BlueMage(Toggle):
+    """Include the eligible Blue Mage quests and cap items as side content."""
+    display_name = "Include Blue Mage"
+
+
+class Beastmaster(Toggle):
+    """Include Beastmaster quest checks and cap items in the pre-Evercold route."""
+    display_name = "Include Beastmaster"
 
 
 class ProductionCheckCount(NamedRange):
@@ -108,7 +154,7 @@ class FishingChecks(ProductionCheckCount):
 
 
 class RecipeLevelUnlocks(Toggle):
-    """Add shared permits for selected recipes in the 1–10, 11–20, 21–30, 31–40, and 41–50 bands."""
+    """Add shared permits for selected recipes in ten-level bands."""
     display_name = "Recipe Level Unlocks"
 
 
@@ -126,7 +172,7 @@ class TrapPercentage(Range):
 
 
 class OptionalDutyPreset(Choice):
-    """Include none, dungeons, trials, raids, or all optional ARR duties available at the goal cutoff."""
+    """Include none, dungeons, trials, raids, or all optional duties available at the goal cutoff."""
     display_name = "Optional Duty Preset"
     option_none = 0
     option_dungeons = 1
@@ -138,7 +184,9 @@ class OptionalDutyPreset(Choice):
 
 class OptionalDutyNames(OptionSet):
     """Exact Duty Finder titles. Include adds to the preset and exclude takes precedence."""
-    valid_keys = frozenset(OPTIONAL_DUTY_NAMES)
+    valid_keys = frozenset(OPTIONAL_DUTY_NAMES) | {
+        duty.title for duty in HW_OPTIONAL_DUTIES + SB_OPTIONAL_DUTIES + SHB_OPTIONAL_DUTIES + EW_OPTIONAL_DUTIES + DT_OPTIONAL_DUTIES
+    }
 
 
 class IncludeOptionalDuties(OptionalDutyNames):
@@ -158,6 +206,8 @@ class FFXIVOptions(PerGameCommonOptions):
     goal: ArrGoal
     grand_company: GrandCompany
     fishing: Fishing
+    blue_mage: BlueMage
+    beastmaster: Beastmaster
     crafting_gathering_progression: CraftingGatheringProgression
     crafting_checks: CraftingChecks
     gathering_checks: GatheringChecks
@@ -179,7 +229,7 @@ class FFXIVLocation(Location):
 
 
 class FFXIVWorld(World):
-    """ARR story duties and their starting routes."""
+    """FFXIV story duties and their starting routes."""
     game = FFXIVItem.game
     options_dataclass = FFXIVOptions
     options: FFXIVOptions
@@ -189,12 +239,19 @@ class FFXIVWorld(World):
         for route in START_ROUTES.values()
         for company in range(3)
         for entry in add_quests(catalog(MAX_FATES, ALL_DUTIES, vishap=True, route=route, company=company,
-                                       optional_duties=OPTIONAL_DUTIES),
-                                True, company, True, route)
+                                       optional_duties=OPTIONAL_DUTIES, hw_duties=HW_DUTIES, heavensward=True,
+                                       sb_duties=SB_DUTIES, post_sb=True, shb_duties=SHB_DUTIES,
+                                       ew_duties=EW_DUTIES, dt_duties=DT_DUTIES, post_dt=True),
+                                12, company, True, route, blue_mage=True, beastmaster=True)
     } | {
         entry["name"]: entry["id"]
-        for post_arr in (False, True)
-        for entry in production_checks(BASE_ID, 0, 0, "", fishing=True, post_arr=post_arr)
+        for story in range(1, 13)
+        for entry in production_checks(BASE_ID, 0, 0, "", fishing=True, post_arr=story >= 2,
+                                       heavensward=story >= 3, post_hw=story >= 4,
+                                       stormblood=story >= 5, post_sb=story >= 6,
+                                       shadowbringers=story >= 7, post_shb=story >= 8,
+                                       endwalker=story >= 9, post_ew=story >= 10,
+                                       dawntrail=story >= 11, post_dt=story >= 12)
     }
 
     def create_regions(self):
@@ -204,29 +261,104 @@ class FFXIVWorld(World):
         self.route = START_ROUTES[self.options.starting_class.current_key]
         self.armory = quest_check_id(self.route.armory)
         self.envoy = quest_check_id(self.route.envoy)
-        vishap = self.options.goal == ArrGoal.option_pre_heavensward
-        optional = set(OPTIONAL_PRESETS[self.options.optional_duty_preset.current_key])
-        optional.update(OPTIONAL_DUTY_NAMES[name] for name in self.options.include_optional_duties.value)
-        optional.difference_update(OPTIONAL_DUTY_NAMES[name] for name in self.options.exclude_optional_duties.value)
+        story = max(1, self.options.goal.value)
+        # Level-100 role checks can use several jobs. A story milestone at the
+        # native unlock level also proves the corresponding job can be acquired.
+        self.job_availability = STANDALONE_JOB_ITEM_GATES.copy()
+        if story >= 11:
+            self.job_availability.update(GNB=GRYNEWAHT_QUEST, DNC=GRYNEWAHT_QUEST,
+                                         SGE=ELIDIBUS_QUEST, RPR=ELIDIBUS_QUEST,
+                                         VPR=LUNAR_IFRIT_QUEST, PCT=LUNAR_IFRIT_QUEST)
+        post_arr = story >= 2
+        heavensward = story >= 3
+        stormblood = story >= 5
+        post_sb = story >= 6
+        shadowbringers = story >= 7
+        post_shb = story >= 8
+        endwalker = story >= 9
+        post_ew = story >= 10
+        preset = self.options.optional_duty_preset.current_key
+        includes = self.options.include_optional_duties.value
+        excludes = self.options.exclude_optional_duties.value
+        optional = set(OPTIONAL_PRESETS[preset])
+        optional.update(duty for name, duty in OPTIONAL_DUTY_NAMES.items() if name in includes)
+        optional.difference_update(duty for name, duty in OPTIONAL_DUTY_NAMES.items() if name in excludes)
         if prototype:
             optional.clear()
-        elif not vishap:
+        elif not post_arr:
             optional.intersection_update(LEVELING_DUNGEONS)
+        hw_optional = {
+            "none": (), "dungeons": HW_OPTIONAL_DUNGEONS, "trials": HW_OPTIONAL_TRIALS,
+            "raids": HW_OPTIONAL_RAIDS, "all": HW_OPTIONAL_DUTIES,
+        }[preset]
+        hw_duties = ()
+        if heavensward:
+            eligible = HW_OPTIONAL_DUTIES if story >= 4 else (HW_DUSK_VIGIL,)
+            hw_duties = HW_STORY_DUTIES
+            if story >= 4:
+                hw_duties += HW_PATCH_STORY_DUTIES
+            hw_duties += tuple(duty for duty in eligible if (duty in hw_optional or duty.title in includes)
+                               and duty.title not in excludes)
+        sb_duties = ()
+        if stormblood:
+            sb_optional = {
+                "none": (), "dungeons": SB_OPTIONAL_DUNGEONS, "trials": SB_OPTIONAL_TRIALS,
+                "raids": SB_OPTIONAL_RAIDS, "all": SB_OPTIONAL_DUTIES,
+            }[preset]
+            eligible = SB_OPTIONAL_DUTIES if post_sb else (SB_SHISUI,)
+            sb_duties = SB_STORY_DUTIES + (SB_PATCH_STORY_DUTIES if post_sb else ())
+            sb_duties += tuple(duty for duty in eligible if (duty in sb_optional or duty.title in includes)
+                               and duty.title not in excludes)
+        shb_duties = ()
+        if shadowbringers:
+            shb_optional = {
+                "none": (), "dungeons": SHB_OPTIONAL_DUNGEONS, "trials": SHB_OPTIONAL_TRIALS,
+                "raids": SHB_OPTIONAL_RAIDS, "all": SHB_OPTIONAL_DUTIES,
+            }[preset]
+            eligible = SHB_OPTIONAL_DUTIES if post_shb else SHB_BASE_OPTIONALS
+            shb_duties = SHB_STORY_DUTIES + (SHB_PATCH_STORY_DUTIES if post_shb else ())
+            shb_duties += tuple(duty for duty in eligible if (duty in shb_optional or duty.title in includes)
+                                and duty.title not in excludes)
+        ew_duties = ()
+        if endwalker:
+            ew_optional = {
+                "none": (), "dungeons": EW_OPTIONAL_DUNGEONS, "trials": EW_OPTIONAL_TRIALS,
+                "raids": EW_OPTIONAL_RAIDS, "all": EW_OPTIONAL_DUTIES,
+            }[preset]
+            eligible = EW_OPTIONAL_DUTIES if post_ew else EW_BASE_OPTIONALS
+            ew_duties = EW_STORY_DUTIES + (EW_PATCH_STORY_DUTIES if post_ew else ())
+            ew_duties += tuple(duty for duty in eligible if (duty in ew_optional or duty.title in includes)
+                               and duty.title not in excludes)
+        dt_duties = ()
+        if story >= 11:
+            dt_optional = {"none": (), "dungeons": DT_OPTIONAL_DUNGEONS, "trials": DT_OPTIONAL_TRIALS,
+                           "raids": DT_OPTIONAL_RAIDS, "all": DT_OPTIONAL_DUTIES}[preset]
+            eligible = DT_OPTIONAL_DUTIES if story >= 12 else DT_BASE_OPTIONALS
+            dt_duties = DT_STORY_DUTIES + (DT_PATCH_STORY_DUTIES if story >= 12 else ())
+            dt_duties += tuple(duty for duty in eligible if (duty in dt_optional or duty.title in includes)
+                               and duty.title not in excludes)
         self.dungeons = (
             sorted(self.random.sample(DUNGEONS, self.options.extra_dungeons.value))
-            if prototype else ALL_DUTIES if vishap else BASE_DUTIES
+            if prototype else ALL_DUTIES if post_arr else BASE_DUTIES
         )
         fate_count = self.options.fates_per_zone.value
-        self.checks = catalog(fate_count, self.dungeons, vishap=vishap, route=self.route, prototype=prototype,
-                              company=self.options.grand_company.value, optional_duties=optional)
+        self.checks = catalog(fate_count, self.dungeons, vishap=post_arr, route=self.route, prototype=prototype,
+                              company=self.options.grand_company.value, optional_duties=optional,
+                              hw_duties=hw_duties, heavensward=heavensward, sb_duties=sb_duties, post_sb=post_sb,
+                              shb_duties=shb_duties, ew_duties=ew_duties, dt_duties=dt_duties, post_dt=story >= 12)
         enabled_ids = {check["id"] for check in self.checks}
         self.duty_unlocks = [name for name, (code, _) in NATIVE_REQUIREMENTS.items() if code in enabled_ids]
         if prototype:
             self.goal = self.checks[-1]["id"] if self.dungeons else GOAL
         else:
-            self.goal = VISHAP_GOAL if vishap else ULTIMA_GOAL
-        add_quests(self.checks, vishap, self.options.grand_company.value, bool(self.options.fishing.value),
-                   self.route, opening_only=prototype)
+            self.goal = (ULTIMA_GOAL, VISHAP_GOAL, THORDAN_GOAL, quest_check_id(GRYNEWAHT_QUEST),
+                         SHINRYU_GOAL, quest_check_id(ELIDIBUS_QUEST),
+                         HADES_GOAL, quest_check_id(LUNAR_IFRIT_QUEST),
+                         quest_check_id(ZENOS_QUEST), quest_check_id(COLIBRI_QUEST),
+                         QUEEN_GOAL, quest_check_id(THRALL_QUEST))[story - 1]
+        add_quests(self.checks, story, self.options.grand_company.value, bool(self.options.fishing.value),
+                   self.route, opening_only=prototype, blue_mage=bool(self.options.blue_mage.value),
+                   beastmaster=bool(self.options.beastmaster.value))
         if prototype:
             self.checks.extend(fate_checks(BASE_ID, fate_count, self.route.job,
                                            {check["zone"] for check in self.checks}))
@@ -236,16 +368,27 @@ class FFXIVWorld(World):
         self.production_permits = set()
         if not prototype:
             self.checks.remove(salt)
-            self.add_production_checks(salt, vishap)
-        self.job_caps = {
-            job: max(check["level"] for check in self.checks if check["job"] == job)
-            for job in {check["job"] for check in self.checks}
-        }
+            self.add_production_checks(salt, story)
+        self.job_caps = {}
+        for check in self.checks:
+            for job in check.get("job_tracks", (check["job"],)):
+                self.job_caps[job] = max(self.job_caps.get(job, 0), check["level"])
         self.job_items = {job: ITEMS[JOB_ITEMS[job]] for job in self.job_caps}
         entrances = {check["duty_id"]: check["zone"] for check in self.checks
                      if check["kind"] == "duty_access"}
         sources = {check["zone"]: check["source_region"] for check in self.checks if check.get("source_region")}
-        zones = {check["zone"] for check in self.checks if check["kind"] != "boss"} | set(sources.values())
+        if heavensward:
+            sources.update(HW_SOURCES)
+        zones = {check["zone"] for check in self.checks if check["kind"] != "boss"}
+        if stormblood:
+            sources.update({zone: parent for zone, parent in SB_SOURCES.items() if zone in zones})
+        if shadowbringers:
+            sources.update({zone: parent for zone, parent in SHB_SOURCES.items() if zone in zones})
+        if endwalker:
+            sources.update({zone: parent for zone, parent in EW_SOURCES.items() if zone in zones})
+        if story >= 11:
+            sources.update({zone: parent for zone, parent in DT_SOURCES.items() if zone in zones})
+        zones.update(sources.values())
         self.region_keys = {zone: ITEMS[zone] for zone in sorted(zones - self.route.open_regions)}
         self.regions = {}
         for zone in sorted(zones):
@@ -272,10 +415,11 @@ class FFXIVWorld(World):
                 entrance = zone
             if (guild_key := self.region_keys.get(check.get("guild_region"))) is not None and guild_key not in check["items"]:
                 check["items"].append(guild_key)
-            if (source_key := self.region_keys.get(sources.get(entrance))) is not None and source_key not in check["items"]:
-                check["items"].append(source_key)
-            if (key := self.region_keys.get(entrance)) is not None and key not in check["items"]:
-                check["items"].append(key)
+            required_zone = entrance
+            while required_zone is not None:
+                if (key := self.region_keys.get(required_zone)) is not None and key not in check["items"]:
+                    check["items"].append(key)
+                required_zone = sources.get(required_zone)
             region = self.regions[zone]
             location = FFXIVLocation(self.player, check["name"], check["id"], region)
             self.locations[check["id"]] = location
@@ -285,14 +429,19 @@ class FFXIVWorld(World):
         victory.access_rule = self.locations[self.goal].can_reach
         menu.locations.append(victory)
 
-    def add_production_checks(self, salt, post_arr):
+    def add_production_checks(self, salt, story):
         counts = {
             "craft": self.options.crafting_checks.value,
             "gather": self.options.gathering_checks.value,
             "fish": self.options.fishing_checks.value,
         }
         candidates = [salt, *production_checks(BASE_ID, self.armory, self.envoy, self.route.capital,
-                                              bool(self.options.fishing.value), post_arr=post_arr)]
+                                              bool(self.options.fishing.value), post_arr=story >= 2,
+                                              heavensward=story >= 3, post_hw=story >= 4,
+                                              stormblood=story >= 5, post_sb=story >= 6,
+                                              shadowbringers=story >= 7, post_shb=story >= 8,
+                                              endwalker=story >= 9, post_ew=story >= 10,
+                                       dawntrail=story >= 11, post_dt=story >= 12)]
         for kind, count in counts.items():
             available = [check for check in candidates if check["kind"] == kind]
             selected = available if count == -1 or count >= len(available) else self.random.sample(available, count)
@@ -319,7 +468,7 @@ class FFXIVWorld(World):
         for code in TopologicalSorter(dependencies).static_order():
             check = by_id[code]
             items = set(check["items"])
-            levels = {check["job"]: check["level"]}
+            levels = {tuple(check.get("job_tracks", (check["job"],))): check["level"]}
             alternatives = {tuple(check["any_checks"])} if check.get("any_checks") else set()
             for parent in check["checks"]:
                 parent_items, parent_levels, parent_alternatives = requirements[parent]
@@ -336,11 +485,15 @@ class FFXIVWorld(World):
         rules = {}
         for code, (items, levels, alternatives) in requirements.items():
             item_names = tuple(names[item] for item in items)
-            caps = tuple((JOB_ITEMS[job], (level + 4) // 5 - (job == self.route.job)) for job, level in levels.items())
+            caps = tuple((JOB_ITEMS[jobs[0]], self.cap_items_required(jobs[0], level))
+                         for jobs, level in levels.items() if len(jobs) == 1)
+            cap_choices = tuple(tuple((JOB_ITEMS[job], self.cap_items_required(job, level)) for job in jobs)
+                                for jobs, level in levels.items() if len(jobs) > 1)
             choices = tuple(tuple(rules[id] for id in group) for group in alternatives)
-            rules[code] = lambda state, item_names=item_names, caps=caps, choices=choices: (
+            rules[code] = lambda state, item_names=item_names, caps=caps, choices=choices, cap_choices=cap_choices: (
                 state.has_all(item_names, self.player)
                 and all(state.has(item, self.player, count) for item, count in caps)
+                and all(any(state.has(item, self.player, count) for item, count in group) for group in cap_choices)
                 and all(any(rule(state) for rule in group) for group in choices)
             )
             self.locations[code].access_rule = rules[code]
@@ -351,6 +504,12 @@ class FFXIVWorld(World):
         track_keys = {JOB_ITEMS[job]: job for job in self.job_caps if job != self.route.job}
 
         def allows_item(item, code):
+            if (by_id[code].get("beastmaster") and item.advancement
+                    and (item.player != self.player or item.name != JOB_ITEMS["BST"])):
+                return False
+            if (by_id[code].get("blue_mage") and item.advancement
+                    and (item.player != self.player or item.name != JOB_ITEMS["BLU"])):
+                return False
             if (not self.options.crafting_gathering_progression.value and item.advancement
                     and by_id[code]["kind"] in PRODUCTION_KINDS):
                 return False
@@ -363,6 +522,9 @@ class FFXIVWorld(World):
                 return code == need or need in self.required_checks[code]
             if (job := track_keys.get(item.name)) is not None:
                 guild = GUILDS[job]
+                if job in STANDALONE_JOB_QUESTS:
+                    gates = (quest_check_id(STANDALONE_JOB_QUESTS[job]), quest_check_id(self.job_availability[job]))
+                    return any(code == gate or gate in self.required_checks[code] for gate in gates)
                 return (code == self.armory or self.armory in self.required_checks[code]) and (
                     guild == self.route.capital or
                     self.envoy in self.required_checks[code] and self.region_keys[guild] in requirements[code][0]
@@ -372,10 +534,15 @@ class FFXIVWorld(World):
         for code, location in self.locations.items():
             location.item_rule = lambda item, code=code: allows_item(item, code)
 
+    def cap_items_required(self, job, level):
+        if job in STANDALONE_JOB_START:
+            return max(1, (level - STANDALONE_JOB_START[job] + 4) // 5)
+        return (level + 4) // 5 - (job == self.route.job)
+
     def create_items(self):
         unlocks = [*self.region_keys, *self.duty_unlocks, *sorted(self.production_permits)]
         for job, level in sorted(self.job_caps.items()):
-            unlocks.extend([JOB_ITEMS[job]] * ((level + 4) // 5 - (job == self.route.job)))
+            unlocks.extend([JOB_ITEMS[job]] * self.cap_items_required(job, level))
         if len(unlocks) > len(self.checks):
             raise ValueError("FFXIV progression: more unlocks than available checks")
         spare = len(self.checks) - len(unlocks)
@@ -394,6 +561,20 @@ class FFXIVWorld(World):
     def get_filler_item_name(self):
         return FILLER
 
+    def fill_hook(self, progitempool, usefulitempool, filleritempool, fill_locations):
+        if self.options.goal < ArrGoal.option_pre_shadowbringers:
+            return
+        local_locations = [location for location in fill_locations if location.player == self.player]
+        local_items = [item for item in progitempool if item.player == self.player]
+        distinct_items = {item.name: item for item in local_items}
+        allowed_counts = {name: sum(location.item_rule(item) for location in local_locations)
+                          for name, item in distinct_items.items()}
+        # Restrictive fill takes items from the end. Reserve the limited slots
+        # for late duty and job keys before placing more flexible progression.
+        local_items.sort(key=lambda item: -allowed_counts[item.name])
+        ordered = iter(local_items)
+        progitempool[:] = [next(ordered) if item.player == self.player else item for item in progitempool]
+
     def fill_slot_data(self):
         active_items = {FILLER, *self.region_keys, *self.duty_unlocks, *self.production_permits, *TRAPS,
                         *(JOB_ITEMS[job] for job in self.job_caps)}
@@ -408,7 +589,8 @@ class FFXIVWorld(World):
             "job_cap_items": self.job_items,
             "job_cap_rules": {
                 job: {"item": item, "starting_cap": 5 if job == self.route.job else 0,
-                      "first_unlock_cap": 5, "levels_per_item": 5}
+                      "first_unlock_cap": STANDALONE_JOB_START.get(job, 0) + 5, "levels_per_item": 5,
+                      **({"maximum_cap": self.job_caps[job]} if job in ("BLU", "BST") else {})}
                 for job, item in self.job_items.items()
             },
             "job_aliases": {job: track for job, track in JOB_ALIASES.items() if track in self.job_items},
@@ -426,9 +608,13 @@ class FFXIVWorld(World):
                      if check["kind"] in PRODUCTION_KINDS}
             for player in players if not multiworld.worlds[player].options.crafting_gathering_progression.value
         }
+        blue_checks = {player: {check["id"] for check in multiworld.worlds[player].checks
+                                if check.get("blue_mage")} for player in players}
+        beast_checks = {player: {check["id"] for check in multiworld.worlds[player].checks
+                                 if check.get("beastmaster")} for player in players}
         reached = {player: set() for player in players}
         received = {player: {item.name for item in multiworld.precollected_items[player]} for player in players}
-        track_keys = {JOB_ITEMS[job]: guild for job, guild in GUILDS.items()}
+        track_keys = {JOB_ITEMS[job]: (job, guild) for job, guild in GUILDS.items()}
         unreachable = False
         for sphere in multiworld.get_spheres():
             if not sphere:
@@ -436,6 +622,12 @@ class FFXIVWorld(World):
                 continue
             for location in sorted(sphere):
                 item = location.item
+                if (item.advancement and location.address in beast_checks.get(location.player, ())
+                        and (item.player != location.player or item.name != JOB_ITEMS["BST"])):
+                    raise ValueError(f"FFXIV progression: {item} cannot be placed at Beastmaster check {location}")
+                if (item.advancement and location.address in blue_checks.get(location.player, ())
+                        and (item.player != location.player or item.name != JOB_ITEMS["BLU"])):
+                    raise ValueError(f"FFXIV progression: {item} cannot be placed at Blue Mage check {location}")
                 if item.advancement and location.address in restricted.get(location.player, ()):
                     raise ValueError(f"FFXIV progression: {item} cannot be placed at production check {location}")
                 if unreachable and (location.player in players or item.player in players):
@@ -452,8 +644,15 @@ class FFXIVWorld(World):
                     if required not in proven:
                         raise ValueError(f"FFXIV progression: {item} at {location} arrives before {description}")
                 world = multiworld.worlds[item.player]
-                guild = track_keys.get(item.name)
-                if guild is not None and item.name != JOB_ITEMS[world.route.job]:
+                track = track_keys.get(item.name)
+                if track is not None and item.name != JOB_ITEMS[world.route.job]:
+                    job, guild = track
+                    if job in STANDALONE_JOB_QUESTS:
+                        gates = (quest_check_id(STANDALONE_JOB_QUESTS[job]),
+                                 quest_check_id(world.job_availability[job]))
+                        if all(gate not in proven for gate in gates):
+                            raise ValueError(f"FFXIV progression: {item} at {location} arrives before its native job unlock")
+                        continue
                     if world.armory not in proven:
                         milestone = world.locations[world.armory].name
                         raise ValueError(f"FFXIV progression: {item} at {location} arrives before {milestone}")

@@ -3,13 +3,20 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 internal sealed record Check(long Id, string Name, string Kind, string Zone, int Level, string Job,
     long[] Items, long[] Checks, uint ItemId = 0, uint DutyId = 0, uint[]? Enemies = null,
     uint EncounterObject = 0, bool FinalBoss = false, uint InstanceId = 0, uint QuestId = 0, uint SuccessorEnemy = 0, uint[]? QuestAliases = null, long[]? AnyChecks = null, uint AetheryteId = 0, uint TerritoryId = 0)
 {
     public bool DutyClearProvesBoss { get; init; }
+    public bool Spearfishing { get; init; }
+    public string[]? ActiveJobs { get; init; }
+    public string[]? JobTracks { get; init; }
+
+    public string JobLabel => ActiveJobs is { Length: > 0 } jobs ? string.Join(" / ", jobs) : Job;
+    public bool MatchesJob(string activeJob, string track) =>
+        ActiveJobs is { Length: > 0 } jobs ? jobs.Contains(activeJob) : Job == track;
 
     // Schema 1 rooms created before game data was shipped in slot data.
     public uint CraftResult => ItemId != 0 ? ItemId : Id == 0xFF1407 ? 4847u : 0;
@@ -29,7 +36,10 @@ internal sealed record Seed(int Schema, long Goal, bool SyncedDuties, Check[] Ch
     public Dictionary<string, JobCapRule>? JobCapRules { get; init; }
 }
 
-internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap, int LevelsPerItem = 5);
+internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap, int LevelsPerItem = 5)
+{
+    public int? MaximumCap { get; init; }
+}
 
 internal sealed class Tracker(Configuration configuration) : IDisposable
 {
@@ -80,9 +90,10 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
         if (seed.JobCapRules?.TryGetValue(track, out var rule) == true)
         {
             var count = CountItem(rule.Item);
-            return rule.StartingCap > 0
+            var cap = rule.StartingCap > 0
                 ? rule.StartingCap + rule.LevelsPerItem * count
                 : count == 0 ? 0 : rule.FirstUnlockCap + rule.LevelsPerItem * (count - 1);
+            return rule.MaximumCap is { } maximum ? Math.Min(cap, maximum) : cap;
         }
         var item = seed.JobCapItems?.GetValueOrDefault(track) ?? (track switch
         {
@@ -320,9 +331,12 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
                 ? $"Needs {LocationName(previous)}" : $"Needs check {prerequisite}";
         if (check.AnyChecks is { Length: > 0 } alternatives &&
             !alternatives.Any(id => IsChecked(id) || IsPending(id)))
-            return "Needs a preceding quest on your story branch";
-        if (JobCap(check.Job) < check.Level)
-            return $"Needs {check.Job} cap {check.Level}";
+            return "Needs one of the preceding checks";
+        var hasCap = check.JobTracks is { Length: > 0 } tracks
+            ? tracks.Any(track => JobCap(track) >= check.Level)
+            : JobCap(check.Job) >= check.Level;
+        if (!hasCap)
+            return $"Needs {check.JobLabel} cap {check.Level}";
         return null;
     }
 

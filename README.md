@@ -1,20 +1,30 @@
-# FFXIV New Character Randomizer
+# ArchipelagoXIVNewChar
 
 An Archipelago world and Dalamud client for fresh FFXIV characters. [PLAN.md](PLAN.md) describes the full ARR design.
 
 The [release guide](docs/RELEASING.md) covers the Dalamud installer ZIP, custom repository manifest, and matching APWorld.
 
-## Play an ARR seed
+## Play a seed
 
 1. Run `python build_apworld.py` and install `dist/ffxiv_new_char.apworld` in Archipelago 0.6.9 or later.
-2. Copy [prototype.yaml](prototype.yaml) to the generator's Players folder. Set `goal` to `ultima_weapon` or `pre_heavensward` and generate a room. A seed can fail validation if it puts a key before its native prerequisites.
-3. Build the plugin with `dotnet build SamplePlugin.slnx` using the .NET 10 SDK and Dalamud API 15. Load `SamplePlugin/bin/x64/Debug/SamplePlugin.dll` as a Dalamud dev plugin.
+2. Copy [prototype.yaml](prototype.yaml) to the generator's Players folder. Set `goal` to one of the values below and generate a room. A seed can fail validation if it puts a key before its native prerequisites.
+3. Build the plugin with `dotnet build ArchipelagoXIVNewChar.slnx` using the .NET 10 SDK and Dalamud API 15. Load `ArchipelagoXIVNewChar/bin/x64/Debug/ArchipelagoXIVNewChar.dll` as a Dalamud dev plugin.
 4. Log in to a new character created with the YAML's `starting_class`, open `/apxiv`, and connect. The first successful login binds the slot to that character.
 
 | YAML goal | Randomized route | Victory check |
 | --- | --- | --- |
 | `ultima_weapon` | Base ARR story and class/job checks through Ultima Weapon | Defeat Ultima Weapon |
 | `pre_heavensward` | Base route plus ARR patch quests, story duties, and Crystal Tower through Vishap | Defeat Vishap and complete the current **The Steps of Faith** quest |
+| `heavensward` | ARR transition quests and the 3.0 story through Azys Lla | Defeat King Thordan in **The Singularity Reactor** |
+| `pre_stormblood` | Heavensward patch story through the final solo battle | Defeat Grynewaht and complete **Fly Free, My Pretty** |
+| `stormblood` | Stormblood 4.0 story through Ala Mhigo and The Royal Menagerie | Defeat Shinryu in **The Royal Menagerie** |
+| `pre_shadowbringers` | Stormblood patch story through its final solo battle | Defeat Elidibus and complete **A Requiem for Heroes** |
+| `shadowbringers` | Shadowbringers 5.0 story through Amaurot and The Dying Gasp | Defeat Hades in **The Dying Gasp** |
+| `pre_endwalker` | Shadowbringers patch story through its final solo battle | Defeat Lunar Ifrit and complete **Death Unto Dawn** |
+| `endwalker` | Endwalker 6.0 story through the final duel | Defeat Zenos and complete **Endwalker** |
+| `pre_dawntrail` | Endwalker patch story through the last 6.55 MSQ battle | Defeat Giant Colibri and complete **The Game Is Afoot** |
+| `dawntrail` | Dawntrail 7.0 story through the final trial | Defeat Queen Eternal in **The Interphos** |
+| `pre_evercold` | Dawntrail patch story through the last 7.56 MSQ battle | Defeat Thrall Subjugator and complete **A Rush of Cold Wind** |
 | `prototype` | Sastasha and up to two sampled additional dungeons via `extra_dungeons` | Defeat the last selected dungeon's final boss |
 
 The full routes randomize modeled region access, the native Duty Finder unlock checks, and boss encounters. Each duty needs its entrance region key and its own duty key. Cape Westwind and The Steps of Faith are solo quest battles. Their quest completions record the clears. Synced-only applies to the party and alliance duties in the seed. For repeated Soulcounter and Coeurl encounters, start the instance from the beginning so the tracker can distinguish their order.
@@ -23,7 +33,7 @@ Full ARR seeds include the opening MSQ branch of the selected class and all elig
 
 The tracker detects quests, native Duty Finder unlocks, main Aetheryte attunements, FATE rewards, personal item production, and boss encounters. Stay connected for attunements, FATEs, crafting, gathering, fishing, and boss clears. Quests and native dungeon access can be recovered after reconnect once their Archipelago gates open.
 
-The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. It shows the active job, its seed cap, and which actions need a different job, region, or level. The APWorld supplies job aliases and cap rules. A standalone job can start at any cap allowed by the seed's rules. The shipped APWorld covers ARR.
+The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. It shows the active job, its seed cap, and which actions need a different job, region, or level. The APWorld supplies job aliases and cap rules.
 
 To follow the whole multiworld, expand **Room tracker** in `/apxiv`, paste the hosted room's tracker link, and click **Load room tracker**. That view polls the host's tracker's public JSON endpoints about once a minute while open, including when you are disconnected from your slot. It shows team, slot, game, check totals, and goal status. A host needs to provide the tracker API for this view. [WebHost tracker API](https://github.com/ArchipelagoMW/Archipelago/blob/main/WebHostLib/api/tracker.py) · [Archipelago network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/main/docs/network%20protocol.md)
 
@@ -54,9 +64,51 @@ FFXIV New Character:
 
 With two FATE checks configured in each of the 17 zones, seed **1** was generated and verified for both ARR goals on Archipelago 0.6.9.
 
-## Optional ARR duties
+## Heavensward
 
-`optional_duty_preset` accepts `none` (the default), `dungeons`, `trials`, `raids`, or `all`. Use the include and exclude lists to change individual selections. Exclusion takes precedence. The Ultima Weapon cutoff allows the six optional dungeons available before the story ends. The pre-Heavensward cutoff allows all 51 optional duties, including the extreme trials and all Coil turns. Use the titles in the [optional duty catalog](ffxiv_new_char/optional_duties.py).
+Both Heavensward goals add level 60 progression, the intervening story and class/job quests, six FATE zones, ten main Aetherytes, and recipes, materials, and fish available by the selected cutoff. Dark Knight, Machinist, and Astrologian each receive their first cap of 35 after their native job unlock in Ishgard. Later items add five levels.
+
+The `heavensward` cutoff includes the story Duties through King Thordan and allows The Dusk Vigil as an optional duty. The `pre_stormblood` cutoff includes the patch MSQ duties, Alexander normal and Savage, the Shadow of Mhach alliance raids, the Warring Triad, and the optional dungeons and trials. Baelsar's Wall is a required dungeon on this route. The final goal is credited through the quest that contains the solo Grynewaht fight. [The Singularity Reactor](https://na.finalfantasyxiv.com/lodestone/playguide/db/duty/12c172943bc/) · [Patch 3.56 notes](https://eu.finalfantasyxiv.com/lodestone/topics/detail/f671000fab3420234b2513fd628d897503fcbb06) · [Fly Free, My Pretty](https://ffxiv.gamerescape.com/wiki/Fly_Free,_My_Pretty)
+
+## Stormblood
+
+Both routes add level 70 progression, Stormblood MSQ and job quests, six FATE zones, and the recipes, mining and botany materials, rod-fishing targets, and spearfishing targets available by the selected cutoff. The base route adds 14 main Aetherytes. The patch route adds the Doman Enclave and Dhoro Iloh attunements. Spearfishing uses the `fishing` toggle and `fishing_checks` budget and requires the native spearfishing unlock quest.
+
+The base cutoff includes eight required story duties and the optional Shisui of the Violet Tides. The late cutoff includes the patch MSQ duties and can include all 61 Stormblood duties, including Omega normal and Savage, Return to Ivalice, the Four Lords, and the two Ultimates. The final solo battle is credited through its quest completion. [The Royal Menagerie](https://na.finalfantasyxiv.com/lodestone/playguide/db/duty/13be0500007/) · [A Requiem for Heroes](https://na.finalfantasyxiv.com/lodestone/playguide/db/quest/4e3ff3ab391/)
+
+Samurai and Red Mage receive an initial cap of 55 after their native unlock quests. Eureka and Heaven-on-High use separate game systems outside this catalog.
+
+## Shadowbringers
+
+Both routes add level 80 progression, six FATE zones, 17 main Aetherytes, and new recipes, gathering materials, rod-fishing targets, and spearfishing targets. Gunbreaker and Dancer receive their first cap of 65 after their native unlock quests.
+
+The MSQ requires one completed combat role quest line before **The Light of Inspiration**. The seed includes all four role lines, the level 80 job quests, and Crystalline Mean deliveries. Their checks accept any native eligible job with the corresponding cap. Fishing facets follow the `fishing` toggle. [The Light of Inspiration](https://na.finalfantasyxiv.com/lodestone/playguide/db/quest/34a689b3630/)
+
+The base cutoff adds nine required duties and four eligible optional duties. The patch cutoff adds the later MSQ duties and can include all 56 modeled Shadowbringers duties, including Eden normal and Savage, YoRHa: Dark Apocalypse, the Sorrow of Werlyt trials, and The Epic of Alexander. Lunar Ifrit is credited through the final quest turn-in. Bozja, Delubrum Reginae, and the Diadem use separate game systems outside this catalog. [The Dying Gasp](https://na.finalfantasyxiv.com/lodestone/playguide/db/duty/6b31d339381/) · [Death Unto Dawn](https://na.finalfantasyxiv.com/shadowbringers/patch_5_5)
+
+## Endwalker
+
+Both routes add level 90 progression, six FATE zones, 18 main Aetherytes, and new production targets. Sage and Reaper receive an initial cap of 75 after their native unlock quests. The role and Studium quest lines use their eligible native jobs, and the fishing faculty follows the `fishing` toggle.
+
+The base route includes The Final Day and credits the duel with Zenos through the **Endwalker** quest turn-in. The patch route includes the trials through Zeromus and ends with the Giant Colibri solo fight. Optional duties include Pandæmonium normal and Savage, Myths of the Realm, the two Ultimates, Asura, and Variant and Criterion dungeons. Variant bosses are tracked by encounter, and any route ending qualifies for Criterion access when both duties are in the seed. Eureka Orthos and Island Sanctuary use separate game systems outside this catalog. [Endwalker quest](https://ffxiv.consolegameswiki.com/wiki/Endwalker_(Quest)) · [The Game Is Afoot](https://na.finalfantasyxiv.com/lodestone/playguide/db/quest/e972768b2d9/)
+
+## Dawntrail
+
+Both routes add level 100 progression, six FATE zones, the main teleport crystals, and personal production checks. Viper and Pictomancer unlock at cap 85. Role quests and Wachumeqimeqi deliveries use their eligible jobs, and fishing deliveries follow the `fishing` toggle.
+
+The late route includes the patch MSQ duties, Arcadion normal and Savage, the Echoes of Vana'diel alliance raids, Variant and Criterion, and the optional trials. **A Rush of Cold Wind** records the final solo battle on quest completion. The patch route stops at that fight, so the subsequent story quests are beyond its cutoff. [Patch 7.56 notes](https://na.finalfantasyxiv.com/lodestone/topics/detail/a8a526ad64db45c8ca8d1c7fdcce8a5eedaa18bc/) · [Dawntrail duty catalog](ffxiv_new_char/dt_duties.json)
+
+`beastmaster: true` adds the eligible level 1–50 Beastmaster quests and caps in `pre_evercold`. It defaults to `false`. Its checks cannot hold other progression. The Crucible of the Unbroken, the Occult Crescent, Cosmic Exploration, and Pilgrim's Traverse use separate game systems outside this catalog.
+
+Dawntrail's recipe and gathering exports use the item introduction patch when a source row lacks patch metadata. This can affect whether a target appears in the 7.0 or patch route.
+
+## Blue Mage
+
+`blue_mage` defaults to `false`. Set it to `true` to add its native unlock, eligible job quests, and cap items from the pre-Shadowbringers cutoff onward. Blue Mage starts at cap 6 and can reach 50, 70, or 80 depending on the cutoff. Its checks can award its own cap items or filler, and the main story and other progression are available without playing it. Individual Masked Carnivale stages are outside the duty catalog. [Blue Mage patch notes](https://na.finalfantasyxiv.com/lodestone/topics/detail/97afed7c0efbbe8260755f948d0cf2b912d71121)
+
+## Optional duties
+
+`optional_duty_preset` accepts `none` (the default), `dungeons`, `trials`, `raids`, or `all`. Use the include and exclude lists to change individual selections. Exclusion takes precedence. The Ultima Weapon cutoff allows the six optional dungeons available before the story ends. The pre-Heavensward cutoff allows all 51 optional ARR duties, including the extreme trials and all Coil turns. Duty titles are listed in the [ARR catalog](ffxiv_new_char/optional_duties.py), [Heavensward catalog](ffxiv_new_char/heavensward.py), [Stormblood catalog](ffxiv_new_char/stormblood.py), [Shadowbringers catalog](ffxiv_new_char/shadowbringers.py), and [Endwalker catalog](ffxiv_new_char/endwalker.py).
 
 ```yaml
 FFXIV New Character:
@@ -72,9 +124,9 @@ FFXIV New Character:
 
 Each selected duty adds a native Duty Finder unlock check, one item for access to the whole duty, and checks for its encounters. Coil turns without a conventional boss award a check on instance completion. The game still requires its usual quests and prior duty clears. The goal and its required MSQ duties are fixed by the selected route. Synced-only applies to the selected optional duty encounters as well. [ARR patch duty listings](https://na.finalfantasyxiv.com/lodestone/topics/detail/5d677f92bbe71478ffaccd9972735b3d4280abe6)
 
-## ARR crafting and gathering
+## Crafting and gathering
 
-The catalog covers the eight crafting classes' ARR recipes and the materials on ARR mining and botany nodes. Listed gathering and fishing targets are specific to their source zone. Complete the item yourself on the listed class and in the listed zone while connected. The tracker uses successful synthesis, gathering, or fishing events. The usual job, region, and level gates apply. The Ultima Weapon goal uses the base ARR catalog and the pre-Heavensward goal includes ARR patch additions.
+The catalog covers the eight crafting classes' recipes and the materials on mining and botany nodes through the selected cutoff. Listed gathering and fishing targets are specific to their source zone. Complete the item yourself on the listed class and in the listed zone while connected. The tracker uses successful synthesis, gathering, or fishing events. The usual job, region, and level gates apply.
 
 ```yaml
 FFXIV New Character:
@@ -103,6 +155,6 @@ The APWorld ships with the recipe and gathering tables. To reproduce them, place
 
 ## Verify the world
 
-With the APWorld installed in a source checkout of Archipelago, set `PYTHONPATH` to that checkout and run `python tests/test_progression.py` using Archipelago's supported Python environment. The tests cover a valid placement, circular progression gates, premature rewards, sampled dungeon progression, both ARR cutoffs for each starting class, quest variants, shared job caps, region and duty gates, overworld check coverage, and item production gates and placement rules.
+With the APWorld installed in a source checkout of Archipelago, set `PYTHONPATH` to that checkout and run `python tests/test_progression.py` using Archipelago's supported Python environment. The tests cover a valid placement, circular progression gates, premature rewards, sampled dungeon progression, both ARR cutoffs for each starting class, quest variants, shared job caps, region and duty gates, overworld check coverage, item production gates and placement rules, and the Stormblood duty, job and fishing cutoffs.
 
 [Archipelago World API](https://github.com/ArchipelagoMW/Archipelago/blob/main/docs/world%20api.md) / [Network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/main/docs/network%20protocol.md)

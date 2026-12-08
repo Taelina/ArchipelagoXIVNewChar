@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using Dalamud.Game;
 using Dalamud.Game.Command;
@@ -9,9 +11,9 @@ using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
-using SamplePlugin.Windows;
+using ArchipelagoXIVNewChar.Windows;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 public sealed class Plugin : IDalamudPlugin
 {
@@ -89,7 +91,12 @@ public sealed class Plugin : IDalamudPlugin
                 return "Limsa Lominsa";
             if (name.StartsWith("Ul'dah", StringComparison.Ordinal))
                 return "Ul'dah";
-            return name is "New Gridania" or "Old Gridania" ? "Gridania" : name;
+            return name switch
+            {
+                "New Gridania" or "Old Gridania" => "Gridania",
+                "Foundation" or "The Pillars" => "Ishgard",
+                _ => name,
+            };
         }
     }
 
@@ -97,7 +104,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         jobs = Data.GetExcelSheet<ClassJob>(ClientLanguage.English).ToDictionary(
             row => row.RowId, row => (row.Abbreviation.ToString(), row.ClassJobParent.RowId));
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? LoadLegacyConfiguration();
         Tracker = new Tracker(Configuration);
         trapMemes = new TrapMemeOverlay(Textures, Toast, Log);
         gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log);
@@ -112,6 +119,28 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi += main.Toggle;
         PluginInterface.UiBuilder.OpenConfigUi += main.Toggle;
         Framework.Update += Update;
+    }
+
+    private static Configuration LoadLegacyConfiguration()
+    {
+        var oldConfig = Path.Combine(PluginInterface.ConfigFile.DirectoryName!, "SamplePlugin.json");
+        if (!File.Exists(oldConfig))
+            return new Configuration();
+
+        try
+        {
+            using var stream = File.OpenRead(oldConfig);
+            if (JsonSerializer.Deserialize<Configuration>(stream) is { } config)
+            {
+                config.Save();
+                return config;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Log.Warning(exception, "Could not import the previous plugin configuration.");
+        }
+        return new Configuration();
     }
 
     private void Update(IFramework framework)
@@ -211,9 +240,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (!Tracker.CanReport(Character))
             return "Connect on the bound character to report checks.";
-        var jobMatches = ActiveJobTrack == check.Job;
-        if (!jobMatches)
-            return $"Requires {check.Job}.";
+        if (!check.MatchesJob(Job, ActiveJobTrack))
+            return $"Requires {check.JobLabel}.";
         if (Level < check.Level)
             return $"Requires level {check.Level}.";
         var cap = Tracker.JobCap(ActiveJobTrack);

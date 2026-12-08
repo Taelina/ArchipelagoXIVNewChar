@@ -14,7 +14,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Fate;
 using FFXIVClientStructs.FFXIV.Client.Game.Network;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 internal sealed unsafe class GameplayChecks : IDisposable
 {
@@ -47,6 +47,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private readonly Hook<FateRewardHandler>? fateHook;
     private readonly Dictionary<(uint Territory, ushort Fate), (int Start, long Tick)> fateRewards = new();
     private bool? dutySynced;
+    private bool dancingMadTrueRoute;
     private bool syncedUnrestricted;
     private bool madisonEngaged;
     private Seed? bossSeed;
@@ -100,6 +101,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
         }
 
         client.ZoneInit += OnZoneInit;
+        duty.DutyStarted += OnDutyStarted;
         duty.DutyCompleted += OnDutyCompleted;
         duty.DutyWiped += OnDutyWiped;
         chat.LogMessage += OnLogMessage;
@@ -132,6 +134,10 @@ internal sealed unsafe class GameplayChecks : IDisposable
 
         foreach (var actor in objects)
         {
+            if (dutyId == 1094 && actor is IBattleNpc { IsTargetable: true, CurrentHp: > 0 } phaseThree &&
+                phaseThree.NameId is 6052 or 7691 && (phaseThree.StatusFlags & StatusFlags.InCombat) != 0)
+                dancingMadTrueRoute = true;
+
             if (actor is IBattleNpc boss && activeBosses.Any(check => check.BossEnemies.Contains(boss.NameId)))
             {
                 if (boss.IsTargetable && boss.CurrentHp > 0)
@@ -242,7 +248,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
         syncedUnrestricted = false;
         ResetEncounter();
         observedEncounters.Clear();
-        joinedInProgress = false;
+        joinedInProgress = true;
         canProveWholeDungeon = false;
         var dutyId = args.ContentFinderCondition.RowId;
         if (dutyId == 0)
@@ -261,6 +267,15 @@ internal sealed unsafe class GameplayChecks : IDisposable
         }
     }
 
+    private void OnDutyStarted(IDutyStateEventArgs args)
+    {
+        if (args.ContentFinderCondition.RowId == 0)
+            return;
+
+        joinedInProgress = false;
+        canProveWholeDungeon = plugin.Tracker.CanReport(plugin.Character);
+    }
+
     private void OnLogMessage(ILogMessage message)
     {
         // These are successful result messages, some of which can name another player.
@@ -268,7 +283,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
         {
             >= 1156 and <= 1159 => "craft",
             1049 or 1050 or 1053 or 1054 => "gather",
-            3512 or 3559 => "fish",
+            3512 or 3559 or 3576 or 3577 => "fish",
             _ => null,
         };
         if (productionKind != null)
@@ -313,7 +328,8 @@ internal sealed unsafe class GameplayChecks : IDisposable
         if (resultItem == 0)
             return;
 
-        foreach (var check in seed.Checks.Where(check => check.Kind == kind))
+        var spearfishing = message.LogMessageId is 3576 or 3577;
+        foreach (var check in seed.Checks.Where(check => check.Kind == kind && check.Spearfishing == spearfishing))
         {
             var itemId = kind == "craft" ? check.CraftResult : check.ItemId;
             if (itemId == resultItem && plugin.ReportBlocker(check) == null)
@@ -335,6 +351,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
 
     private void ResetEncounter()
     {
+        dancingMadTrueRoute = false;
         livingBosses.Clear();
         defeatedBosses.Clear();
         madisonEngaged = false;
@@ -343,6 +360,10 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private void OnDutyCompleted(IDutyStateEventArgs args)
     {
         if (plugin.Tracker.Seed is not { } seed || args.ContentFinderCondition.RowId == 0)
+            return;
+
+        // The Stage 2 ending in Dancing Mad also triggers a duty completion.
+        if (args.ContentFinderCondition.RowId == 1094 && !dancingMadTrueRoute)
             return;
 
         // A full optional dungeon clear also proves mandatory encounters that end
@@ -416,6 +437,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
     public void Dispose()
     {
         client.ZoneInit -= OnZoneInit;
+        duty.DutyStarted -= OnDutyStarted;
         duty.DutyCompleted -= OnDutyCompleted;
         duty.DutyWiped -= OnDutyWiped;
         chat.LogMessage -= OnLogMessage;

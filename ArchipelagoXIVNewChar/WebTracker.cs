@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SamplePlugin;
+namespace ArchipelagoXIVNewChar;
 
 internal sealed class WebTracker : IDisposable
 {

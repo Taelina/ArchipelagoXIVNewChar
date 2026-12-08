@@ -8,12 +8,33 @@ from BaseClasses import CollectionState, ItemClassification, MultiWorld
 from worlds.ffxiv_new_char import FatesPerZone, FFXIVItem, FFXIVWorld
 from worlds.ffxiv_new_char.catalog import (
     BASE_ID, CAP, CUL, DUNGEONS, DUTY_ACCESS, FILLER, GOAL, ITEMS,
-    JOB_QUEST, SASTASHA, START_REGIONS, TRAPS, ULTIMA_GOAL, VISHAP_GOAL, WEST,
+    HADES_GOAL, JOB_ITEMS, JOB_QUEST, SASTASHA, SHINRYU_GOAL, START_REGIONS, THORDAN_GOAL, TRAPS,
+    ULTIMA_GOAL, VISHAP_GOAL, WEST,
+)
+from worlds.ffxiv_new_char.endwalker import (
+    COLIBRI_QUEST, EW_AETHERYTES, EW_BASE_OPTIONALS, EW_DUTIES, EW_FIELD_ZONES, EW_JOB_UNLOCK_QUEST,
+    EW_STORY_DUTIES, ZENOS_QUEST,
+)
+from worlds.ffxiv_new_char.catalog import QUEEN_GOAL
+from worlds.ffxiv_new_char.dawntrail import (
+    DT_AETHERYTES, DT_BASE_OPTIONALS, DT_DUTIES, DT_FIELD_ZONES, DT_STORY_DUTIES, THRALL_QUEST,
+)
+from worlds.ffxiv_new_char.heavensward import (
+    GRYNEWAHT_QUEST, HW_AETHERYTES, HW_DUSK_VIGIL, HW_FIELD_ZONES, HW_JOB_UNLOCK_QUEST,
+    HW_OPTIONAL_DUTIES, HW_PATCH_STORY_DUTIES, HW_STORY_DUTIES,
 )
 from worlds.ffxiv_new_char.overworld import ATTUNEMENTS, FATE_ZONES, PATCH_ATTUNEMENTS
 from worlds.ffxiv_new_char.optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES
 from worlds.ffxiv_new_char.production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS
 from worlds.ffxiv_new_char.quest_catalog import START_ROUTES, quest_check_id
+from worlds.ffxiv_new_char.shadowbringers import (
+    LUNAR_IFRIT_QUEST, SHB_AETHERYTES, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_FIELD_ZONES,
+    SHB_JOB_UNLOCK_QUEST, SHB_STORY_DUTIES,
+)
+from worlds.ffxiv_new_char.stormblood import (
+    ELIDIBUS_QUEST, SB_AETHERYTES, SB_DUTIES, SB_FIELD_ZONES, SB_JOB_UNLOCK_QUEST,
+    SB_SHISUI, SB_STORY_DUTIES,
+)
 
 
 class ProgressionTests(unittest.TestCase):
@@ -24,7 +45,7 @@ class ProgressionTests(unittest.TestCase):
                     fishing=True, starting_class="marauder", production_progression=False,
                     duty_preset="none", include_duties=(), exclude_duties=(), crafting_checks="all",
                     gathering_checks="all", fishing_checks="all", recipe_level_unlocks=False,
-                    gathering_target_unlocks=False, trap_percentage=0):
+                    gathering_target_unlocks=False, trap_percentage=0, blue_mage=False, beastmaster=False):
         self.multiworld = MultiWorld(1)
         self.multiworld.game[1] = FFXIVWorld.game
         self.multiworld.player_name = {1: "Marauder"}
@@ -37,6 +58,8 @@ class ProgressionTests(unittest.TestCase):
         options.goal[1] = options.goal[1].from_any(goal)
         options.grand_company[1] = options.grand_company[1].from_any(company)
         options.fishing[1] = options.fishing[1].from_any(fishing)
+        options.blue_mage[1] = options.blue_mage[1].from_any(blue_mage)
+        options.beastmaster[1] = options.beastmaster[1].from_any(beastmaster)
         options.crafting_gathering_progression[1] = options.crafting_gathering_progression[1].from_any(
             production_progression)
         options.starting_class[1] = options.starting_class[1].from_any(starting_class)
@@ -86,6 +109,303 @@ class ProgressionTests(unittest.TestCase):
     def test_valid_seed_reaches_goal_and_all_checks(self):
         self.validate()
         self.assertTrue(self.multiworld.can_beat_game())
+
+    def test_heavensward_cutoffs_duties_and_overworld(self):
+        for goal, victory, story_duties, optional_duties in (
+            ("heavensward", THORDAN_GOAL, HW_STORY_DUTIES, (HW_DUSK_VIGIL,)),
+            ("pre_stormblood", quest_check_id(GRYNEWAHT_QUEST),
+             HW_STORY_DUTIES + HW_PATCH_STORY_DUTIES, HW_OPTIONAL_DUTIES),
+        ):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.world.create_items()
+                state = self.multiworld.get_all_state()
+                checks = self.world.checks
+                self.assertEqual(self.world.goal, victory)
+                self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+                self.assertEqual(len(checks), len({check["id"] for check in checks}))
+                self.assertEqual(len(checks), len({check["name"] for check in checks}))
+                self.assertNotIn(quest_check_id(67895), self.world.locations)
+                self.assertNotIn(quest_check_id(67982), self.world.locations)
+                crystal_ids = {check.get("aetheryte_id") for check in checks if check["kind"] == "attunement"}
+                self.assertTrue(all(crystal in crystal_ids for crystal, *_ in HW_AETHERYTES))
+                for zone in HW_FIELD_ZONES:
+                    self.assertEqual(sum(check["kind"] == "fate" and check["zone"] == zone for check in checks), 2)
+                for duty in story_duties + optional_duties:
+                    native, *bosses = [check for check in checks if check.get("duty_id") == duty.id]
+                    self.assertEqual(native["instance_id"], duty.instance)
+                    self.assertEqual(len(bosses), len(duty.bosses))
+                    self.assertTrue(bosses[-1]["final_boss"])
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(duty.title))
+                    self.assertTrue(self.world.locations[native["id"]].can_reach(locked))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in bosses))
+                if goal == "heavensward":
+                    post_ids = {duty.id for duty in HW_PATCH_STORY_DUTIES + HW_OPTIONAL_DUTIES if duty != HW_DUSK_VIGIL}
+                    self.assertFalse(any(check.get("duty_id") in post_ids for check in checks))
+                else:
+                    self.assertIn(quest_check_id(67890), self.world.required_checks[victory])
+
+    def test_heavensward_standalone_jobs_start_at_cap_35_after_native_unlock(self):
+        self.setup_world(goal="heavensward", starting_class="lancer")
+        self.world.create_items()
+        data = self.world.fill_slot_data()["job_cap_rules"]
+        for job, quest in HW_JOB_UNLOCK_QUEST.items():
+            native = self.world.locations[quest_check_id(quest)]
+            item = self.world.create_item(JOB_ITEMS[job])
+            self.assertEqual(data[job]["starting_cap"], 0)
+            self.assertEqual(data[job]["first_unlock_cap"], 35)
+            self.assertEqual(self.world.cap_items_required(job, 30), 1)
+            self.assertEqual(self.world.cap_items_required(job, 35), 1)
+            self.assertEqual(self.world.cap_items_required(job, 60), 6)
+            self.assertFalse(self.world.locations[quest_check_id(self.world.route.intro)].item_rule(item))
+            self.assertTrue(native.item_rule(item))
+            arr_finale = self.world.locations[quest_check_id(70058)]
+            self.assertEqual(arr_finale.item_rule(item), job == "BLU")
+            self.assertFalse(self.world.locations[ULTIMA_GOAL].item_rule(item))
+
+    def test_heavensward_optional_duty_selection_applies_to_both_cutoffs(self):
+        self.setup_world(goal="heavensward", include_duties=("The Dusk Vigil", "Dun Scaith"))
+        self.assertIn("The Dusk Vigil", self.world.duty_unlocks)
+        self.assertNotIn("Dun Scaith", self.world.duty_unlocks)
+        self.setup_world(goal="pre_stormblood", duty_preset="all", exclude_duties=("Dun Scaith",))
+        self.assertIn("The Weeping City of Mhach", self.world.duty_unlocks)
+        self.assertNotIn("Dun Scaith", self.world.duty_unlocks)
+
+    def test_stormblood_cutoffs_include_only_eligible_duties_and_targets(self):
+        for goal, victory, duties, crystals in (
+            ("stormblood", SHINRYU_GOAL, SB_STORY_DUTIES + (SB_SHISUI,), SB_AETHERYTES[:14]),
+            ("pre_shadowbringers", quest_check_id(ELIDIBUS_QUEST), SB_DUTIES, SB_AETHERYTES),
+        ):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True)
+                self.world.create_items()
+                state = self.multiworld.get_all_state()
+                checks = self.world.checks
+                self.assertEqual(self.world.goal, victory)
+                self.assertEqual(len(checks), len({check["id"] for check in checks}))
+                self.assertEqual(len(checks), len({check["name"] for check in checks}))
+                self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+                self.assertTrue(all(self.world.location_name_to_id[check["name"]] == check["id"] for check in checks))
+                active_duties = {check["duty_id"] for check in checks if check["kind"] == "duty_access"}
+                self.assertEqual(active_duties & {duty.id for duty in SB_DUTIES}, {duty.id for duty in duties})
+                crystal_ids = {check.get("aetheryte_id") for check in checks if check["kind"] == "attunement"}
+                self.assertEqual(crystal_ids & {row[0] for row in SB_AETHERYTES}, {row[0] for row in crystals})
+                for zone in SB_FIELD_ZONES:
+                    self.assertEqual(sum(check["kind"] == "fate" and check["zone"] == zone for check in checks), 2)
+                self.assertTrue(any(check.get("spearfishing") and check["kind"] == "fish" and
+                                    quest_check_id(68458) in check["checks"] for check in checks))
+                self.assertEqual(quest_check_id(68728) in self.world.locations, goal == "pre_shadowbringers")
+                for duty in duties:
+                    native, *bosses = [check for check in checks if check.get("duty_id") == duty.id]
+                    self.assertEqual(native["instance_id"], duty.instance)
+                    self.assertEqual(len(bosses), len(duty.bosses))
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(duty.title))
+                    self.assertTrue(self.world.locations[native["id"]].can_reach(locked))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in bosses))
+
+    def test_stormblood_job_items_require_native_unlocks_and_correct_starting_caps(self):
+        self.setup_world(goal="pre_shadowbringers", starting_class="lancer", fishing=False,
+                         crafting_checks=24, gathering_checks=16, blue_mage=True)
+        data = self.world.fill_slot_data()["job_cap_rules"]
+        self.assertNotIn("FSH", data)
+        self.assertNotIn(quest_check_id(68458), self.world.locations)
+        self.assertFalse(any(check.get("spearfishing") for check in self.world.checks))
+        for job, quest in SB_JOB_UNLOCK_QUEST.items():
+            native = self.world.locations[quest_check_id(quest)]
+            item = self.world.create_item(JOB_ITEMS[job])
+            self.assertEqual(data[job]["starting_cap"], 0)
+            self.assertEqual(data[job]["first_unlock_cap"], 6 if job == "BLU" else 55)
+            self.assertEqual(data[job].get("maximum_cap"), 50 if job == "BLU" else None)
+            self.assertFalse(self.world.locations[quest_check_id(self.world.route.intro)].item_rule(item))
+            self.assertTrue(native.item_rule(item))
+
+    def test_shadowbringers_cutoffs_allow_only_eligible_content(self):
+        duty_ids = {duty.id for duty in SHB_DUTIES}
+        for goal, victory, duties, blu_cap in (
+            ("shadowbringers", HADES_GOAL, SHB_STORY_DUTIES + SHB_BASE_OPTIONALS, 50),
+            ("pre_endwalker", quest_check_id(LUNAR_IFRIT_QUEST), SHB_DUTIES, 70),
+        ):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True)
+                self.world.create_items()
+                state = CollectionState(self.multiworld)
+                for item in self.multiworld.itempool:
+                    state.collect(item)
+                checks = self.world.checks
+                self.assertEqual(len(checks), len({check["id"] for check in checks}))
+                self.assertEqual(len(checks), len({check["name"] for check in checks}))
+                self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+                self.assertEqual(self.world.goal, victory)
+                self.assertEqual(self.world.job_caps["BLU"], blu_cap)
+                self.assertNotIn("SGE", self.world.job_caps)
+                self.assertNotIn("RPR", self.world.job_caps)
+                self.assertEqual({check["duty_id"] for check in checks if check["kind"] == "duty_access"
+                                  and check["duty_id"] in duty_ids}, {duty.id for duty in duties})
+                self.assertEqual({check["aetheryte_id"] for check in checks if check["kind"] == "attunement"
+                                  and check["zone"] in SHB_FIELD_ZONES | {"The Crystarium": (), "Eulmore": ()}},
+                                 {entry[0] for entry in SHB_AETHERYTES})
+                self.assertTrue(all(sum(check["kind"] == "fate" and check["zone"] == zone for check in checks) == 2
+                                    for zone in SHB_FIELD_ZONES))
+                self.assertEqual(quest_check_id(69602) in self.world.locations, goal == "pre_endwalker")
+                self.assertTrue(any(check.get("spearfishing") and check["zone"] in SHB_FIELD_ZONES for check in checks))
+                for job, quest in SHB_JOB_UNLOCK_QUEST.items():
+                    item = self.world.create_item(JOB_ITEMS[job])
+                    self.assertTrue(self.world.locations[quest_check_id(quest)].item_rule(item))
+                    self.assertFalse(self.world.locations[ULTIMA_GOAL].item_rule(item))
+                    self.assertEqual(self.world.fill_slot_data()["job_cap_rules"][job]["first_unlock_cap"], 65)
+                for duty in duties:
+                    access, *bosses = [check for check in checks if check.get("duty_id") == duty.id]
+                    self.assertEqual(access["instance_id"], duty.instance)
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(duty.title))
+                    self.assertTrue(self.world.locations[access["id"]].can_reach(locked))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in bosses))
+
+    def test_shadowbringers_role_progression_accepts_any_eligible_job_and_keeps_fishing_optional(self):
+        self.setup_world(goal="shadowbringers", starting_class="lancer", fishing=False,
+                         crafting_checks=0, gathering_checks=0)
+        self.world.create_items()
+        state = CollectionState(self.multiworld)
+        tank_caps = {JOB_ITEMS[job] for job in ("MRD", "GLA", "DRK", "GNB")}
+        withheld = {}
+        for item in self.multiworld.itempool:
+            if item.name in tank_caps and item.name not in withheld:
+                withheld[item.name] = item
+                continue
+            state.collect(item)
+        tank_finale = self.world.locations[quest_check_id(68784)]
+        light = self.world.locations[quest_check_id(69186)]
+        self.assertFalse(tank_finale.can_reach(state))
+        state.collect(withheld[JOB_ITEMS["GNB"]])
+        self.assertTrue(tank_finale.can_reach(state))
+        self.assertTrue(light.can_reach(state))
+        self.assertNotIn("FSH", self.world.job_caps)
+        self.assertNotIn(quest_check_id(68777), self.world.locations)
+        self.assertNotIn(quest_check_id(68778), self.world.locations)
+
+    def test_endwalker_cutoffs_unlock_completable_duties_and_overworld(self):
+        duty_ids = {duty.id for duty in EW_DUTIES}
+        crystal_ids = {entry[0] for entry in EW_AETHERYTES}
+        for goal, victory, duties in (
+            ("endwalker", ZENOS_QUEST, EW_STORY_DUTIES + EW_BASE_OPTIONALS),
+            ("pre_dawntrail", COLIBRI_QUEST, EW_DUTIES),
+        ):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.world.create_items()
+                state = self.multiworld.get_all_state()
+                checks = self.world.checks
+                self.assertEqual(self.world.goal, quest_check_id(victory))
+                self.assertNotIn(quest_check_id(70289), self.world.locations)
+                self.assertEqual(len(checks), len({check["id"] for check in checks}))
+                self.assertEqual(len(checks), len({check["name"] for check in checks}))
+                self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+                self.assertTrue(all(self.world.location_name_to_id[check["name"]] == check["id"] for check in checks))
+                self.assertEqual({check["duty_id"] for check in checks if check["kind"] == "duty_access"
+                                  and check["duty_id"] in duty_ids}, {duty.id for duty in duties})
+                self.assertEqual({check.get("aetheryte_id") for check in checks} & crystal_ids, crystal_ids)
+                for zone in EW_FIELD_ZONES:
+                    fates = [check for check in checks if check["kind"] == "fate" and check["zone"] == zone]
+                    self.assertEqual(len(fates), 2)
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(zone))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in fates))
+                self.assertTrue(any(check.get("spearfishing") and check["zone"] in EW_FIELD_ZONES for check in checks))
+                self.assertNotIn("BLU", self.world.job_caps)
+                self.assertNotIn("VPR", self.world.job_caps)
+                self.assertNotIn("PCT", self.world.job_caps)
+                for job, quest in EW_JOB_UNLOCK_QUEST.items():
+                    native = self.world.locations[quest_check_id(quest)]
+                    self.assertTrue(native.item_rule(self.world.create_item(JOB_ITEMS[job])))
+                    self.assertEqual(self.world.fill_slot_data()["job_cap_rules"][job]["first_unlock_cap"], 75)
+                for duty in duties:
+                    access, *bosses = [check for check in checks if check.get("duty_id") == duty.id]
+                    self.assertEqual(access["instance_id"], duty.instance)
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(duty.title))
+                    self.assertTrue(self.world.locations[access["id"]].can_reach(locked))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in bosses))
+
+    def test_endwalker_variant_routes_have_independent_bosses(self):
+        self.setup_world(goal="pre_dawntrail", include_duties=("Aloalo Island", "Another Aloalo Island"),
+                         fishing=False, crafting_checks=0, gathering_checks=0)
+        checks = self.world.checks
+        _, first, *routes = [check for check in checks if check.get("duty_id") == 961]
+        self.assertIn("Quaqua", first["name"])
+        self.assertEqual(len(routes), 4)
+        for check in routes:
+            self.assertEqual(check["checks"], [first["id"]])
+            self.assertFalse(check["final_boss"])
+        criterion = next(check for check in checks if check.get("duty_id") == 979 and check["kind"] == "duty_access")
+        self.assertEqual(set(criterion["any_checks"]), {check["id"] for check in routes})
+        self.assertNotIn(quest_check_id(70010), self.world.locations)
+
+    def test_blue_mage_is_optional_in_every_eligible_route(self):
+        for goal, cap in (("pre_shadowbringers", 50), ("pre_endwalker", 70), ("pre_dawntrail", 80)):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, crafting_checks=0, gathering_checks=0, fishing_checks=0)
+                self.world.create_items()
+                self.assertNotIn("BLU", self.world.job_caps)
+                self.assertNotIn(quest_check_id(68728), self.world.locations)
+                self.assertNotIn(JOB_ITEMS["BLU"], {item.name for item in self.multiworld.itempool})
+                self.setup_world(goal=goal, crafting_checks=0, gathering_checks=0, fishing_checks=0, blue_mage=True)
+                self.world.create_items()
+                self.assertEqual(self.world.fill_slot_data()["job_cap_rules"]["BLU"]["maximum_cap"], cap)
+                blue_item = self.world.create_item(JOB_ITEMS["BLU"])
+                other_progression = self.world.create_item(JOB_ITEMS[self.world.route.job])
+                native = self.world.locations[quest_check_id(68728)]
+                self.assertTrue(native.item_rule(blue_item))
+                self.assertFalse(native.item_rule(other_progression))
+                self.assertFalse(self.world.locations[ULTIMA_GOAL].item_rule(blue_item))
+                state = CollectionState(self.multiworld)
+                for item in self.multiworld.itempool:
+                    if item.name != JOB_ITEMS["BLU"]:
+                        state.collect(item)
+                self.assertTrue(self.world.locations[self.world.goal].can_reach(state))
+
+    def test_dawntrail_cutoffs_regions_and_jobs(self):
+        duty_ids = {duty.id for duty in DT_DUTIES}
+        for goal, victory, duties, crystals in (
+            ("dawntrail", QUEEN_GOAL, DT_STORY_DUTIES + DT_BASE_OPTIONALS, DT_AETHERYTES[:-1]),
+            ("pre_evercold", quest_check_id(THRALL_QUEST), DT_DUTIES, DT_AETHERYTES),
+        ):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.world.create_items()
+                state = self.multiworld.get_all_state()
+                checks = self.world.checks
+                self.assertEqual(self.world.goal, victory)
+                self.assertEqual(len(checks), len({check["id"] for check in checks}))
+                self.assertEqual(len(checks), len({check["name"] for check in checks}))
+                self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+                self.assertEqual({check["duty_id"] for check in checks if check["kind"] == "duty_access"
+                                  and check["duty_id"] in duty_ids}, {duty.id for duty in duties})
+                current = {check.get("aetheryte_id") for check in checks}
+                self.assertEqual(current & {row[0] for row in DT_AETHERYTES}, {row[0] for row in crystals})
+                for zone in DT_FIELD_ZONES:
+                    fates = [check for check in checks if check["kind"] == "fate" and check["zone"] == zone]
+                    self.assertEqual(len(fates), 2)
+                    locked = state.copy()
+                    locked.remove(self.world.create_item(zone))
+                    self.assertTrue(all(not self.world.locations[check["id"]].can_reach(locked) for check in fates))
+                self.assertNotIn("BST", self.world.job_caps)
+                self.assertEqual(self.world.fill_slot_data()["job_cap_rules"]["VPR"]["first_unlock_cap"], 85)
+                self.assertEqual(self.world.fill_slot_data()["job_cap_rules"]["PCT"]["first_unlock_cap"], 85)
+                self.assertNotIn(quest_check_id(71014), self.world.locations)
+                self.assertTrue(any(check["kind"] == "craft" and check["level"] == 100 for check in checks))
+
+    def test_beastmaster_is_opt_in_and_keeps_other_progression_available(self):
+        for goal in ("dawntrail", "pre_evercold"):
+            self.setup_world(goal=goal, beastmaster=True, crafting_checks=0, gathering_checks=0, fishing_checks=0)
+            self.world.create_items()
+            self.assertEqual("BST" in self.world.job_caps, goal == "pre_evercold")
+        beast = self.world.create_item(JOB_ITEMS["BST"])
+        native = self.world.locations[quest_check_id(71026)]
+        self.assertTrue(native.item_rule(beast))
+        self.assertFalse(native.item_rule(self.world.create_item(CAP)))
+        self.assertEqual(self.world.fill_slot_data()["job_cap_rules"]["BST"]["maximum_cap"], 50)
 
     def test_arr_item_checks_and_independent_fishing_toggle(self):
         for goal, crafts, materials, catches in (

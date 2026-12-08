@@ -6,14 +6,14 @@ Build the package on Windows with .NET 10, Python, and Dalamud API 15 developmen
 pwsh -File .\scripts\Prepare-Release.ps1
 ```
 
-The script writes `ReleaseData/V0.11.0` for the current version. It verifies the DLL and Dalamud manifest against the release build and checks that the APWorld uses the matching version.
+The script writes `ReleaseData/V0.16.0` for the current version. It verifies the DLL and Dalamud manifest against the release build and checks that the APWorld uses the matching version.
 
 Every branch push runs the same build and packaging checks. Download the `Dalamud-release` artifact from that run in GitHub Actions to get the commit's `latest.zip` and `ffxiv_new_char.apworld`.
 
 | Asset | Purpose |
 | --- | --- |
 | `latest.zip` | Dalamud plugin installer archive |
-| `SamplePlugin.json` | Generated Dalamud plugin manifest |
+| `ArchipelagoXIVNewChar.json` | Generated Dalamud plugin manifest |
 | `ArchipelagoXIVNewCharRep.json` | Dalamud repository entry pointing to the release |
 | `ffxiv_new_char.apworld` | Matching Archipelago world |
 | `ReleaseNotes.md` | GitHub release description |
@@ -22,3 +22,9 @@ Every branch push runs the same build and packaging checks. Download the `Dalamu
 Set the assembly and APWorld versions together and verify the bundle before tagging the release commit on the default branch. The tag uses `V` and the three-part APWorld version, for example `V0.11.0`. The GitHub Actions workflow rebuilds the tag, verifies the checksums, uploads the six assets to the GitHub release, then publishes `ArchipelagoXIVNewCharRep.json` on the default branch.
 
 For a publicly accessible repository, use the raw default-branch URL of `ArchipelagoXIVNewCharRep.json` as the custom Dalamud repository URL. For a private repository, download the release assets using an authorized GitHub account and load the extracted DLL as a Dalamud dev plugin.
+
+Version 0.15.0 uses the Dalamud internal name `ArchipelagoXIVNewChar`. Disable the previous `SamplePlugin` installation before enabling the new one. On first launch the new plugin imports the existing configuration, including character bindings, if its own config file has not been created.
+
+## Verification
+
+Run `dotnet test tests/Plugin/Plugin.Tests.csproj -c Release` to test the tracker and its WebSocket exchange without FFXIV. To verify the APWorld, install `tests/requirements.txt`, run `python build_apworld.py`, and pass a dedicated Archipelago source checkout to `python tests/verify_apworld.py <checkout>`. The runner installs the packaged world there, runs the progression suite, and generates a room for every goal. CI runs both suites on pushes and pull requests before tag publication. Live gameplay detection requires an in-game check.

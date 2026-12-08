@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/Plugin/">
+    <Project Path="tests/Plugin/Plugin.Tests.csproj" />
+  </Folder>
+  <Project Path="ArchipelagoXIVNewChar/ArchipelagoXIVNewChar.csproj">
+    <Platform Project="x64" />
+  </Project>
+</Solution>

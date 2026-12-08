@@ -5,6 +5,8 @@ FFXIV New Character:
   fates_per_zone: 3
   synced_duties: false
   fishing: true
+  blue_mage: false
+  beastmaster: false
   crafting_gathering_progression: false
   crafting_checks: 24
   gathering_checks: 16

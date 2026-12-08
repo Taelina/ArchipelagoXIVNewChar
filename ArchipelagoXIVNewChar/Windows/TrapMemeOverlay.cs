@@ -9,7 +9,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
 
-namespace SamplePlugin.Windows;
+namespace ArchipelagoXIVNewChar.Windows;
 
 internal sealed class TrapMemeOverlay(ITextureProvider textures, IToastGui toast, IPluginLog log) : IDisposable
 {

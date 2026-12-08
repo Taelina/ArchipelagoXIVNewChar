@@ -11,7 +11,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 
 Push-Location $repoRoot
 try {
-    [xml]$project = Get-Content -LiteralPath 'SamplePlugin/SamplePlugin.csproj' -Raw
+    [xml]$project = Get-Content -LiteralPath 'ArchipelagoXIVNewChar/ArchipelagoXIVNewChar.csproj' -Raw
     $assemblyVersion = [version]$project.Project.PropertyGroup.Version
     $version = $assemblyVersion.ToString(3)
     $tag = "V$version"
@@ -19,7 +19,7 @@ try {
         throw "The project version expects tag $tag, but the workflow received $ExpectedTag."
     }
 
-    $buildArgs = @('build', 'SamplePlugin.slnx', '-c', 'Release')
+    $buildArgs = @('build', 'ArchipelagoXIVNewChar.slnx', '-c', 'Release')
     if ($NoRestore) {
         $buildArgs += '--no-restore'
     }
@@ -28,12 +28,12 @@ try {
     & $Python build_apworld.py
     if ($LASTEXITCODE -ne 0) { throw 'APWorld build failed.' }
 
-    $pluginOutput = 'SamplePlugin/bin/x64/Release'
-    $packagePath = "$pluginOutput/SamplePlugin/latest.zip"
-    $packageManifest = "$pluginOutput/SamplePlugin/SamplePlugin.json"
+    $pluginOutput = 'ArchipelagoXIVNewChar/bin/x64/Release'
+    $packagePath = "$pluginOutput/ArchipelagoXIVNewChar/latest.zip"
+    $packageManifest = "$pluginOutput/ArchipelagoXIVNewChar/ArchipelagoXIVNewChar.json"
     $manifest = Get-Content -LiteralPath $packageManifest -Raw | ConvertFrom-Json
     $builtAssembly = [Reflection.AssemblyName]::GetAssemblyName(
-        (Resolve-Path -LiteralPath "$pluginOutput/SamplePlugin.dll").Path)
+        (Resolve-Path -LiteralPath "$pluginOutput/ArchipelagoXIVNewChar.dll").Path)
     if ($builtAssembly.Version -ne $assemblyVersion -or $manifest.AssemblyVersion -ne $assemblyVersion.ToString() -or
         $manifest.InternalName -ne $builtAssembly.Name) {
         throw 'The packaged manifest and DLL do not match the project version and internal name.'
@@ -45,7 +45,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $packagePath).Path)
     try {
-        foreach ($name in @('SamplePlugin.dll', 'SamplePlugin.json')) {
+        foreach ($name in @('ArchipelagoXIVNewChar.dll', 'ArchipelagoXIVNewChar.json')) {
             $entry = $zip.GetEntry($name)
             if ($null -eq $entry -or $entry.Length -eq 0) { throw "Plugin ZIP is missing $name." }
             $expected = (Get-FileHash -LiteralPath "$pluginOutput/$name" -Algorithm SHA256).Hash
@@ -99,14 +99,14 @@ try {
     [IO.File]::WriteAllText((Join-Path $output 'ArchipelagoXIVNewCharRep.json'), "$repositoryJson`n", $utf8)
 
     $notes = @"
-# FFXIV New Character Randomizer $version
+# $($manifest.Name) $version
 
-- Play either ARR goal with a new character in an Archipelago multiworld.
+- Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
 - Track checks and job caps in Dalamud with /apxiv.
 - Use the matching APWorld to generate a seed.
 "@
     [IO.File]::WriteAllText((Join-Path $output 'ReleaseNotes.md'), "$notes`n", $utf8)
-    $assets = @('latest.zip', 'SamplePlugin.json', 'ffxiv_new_char.apworld',
+    $assets = @('latest.zip', 'ArchipelagoXIVNewChar.json', 'ffxiv_new_char.apworld',
                 'ArchipelagoXIVNewCharRep.json', 'ReleaseNotes.md')
     $checksums = foreach ($asset in $assets) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
