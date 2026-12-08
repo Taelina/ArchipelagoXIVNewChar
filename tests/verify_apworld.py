@@ -34,13 +34,30 @@ def main():
     args = parser.parse_args()
     checkout = args.archipelago.resolve()
     repo = Path(__file__).resolve().parents[1]
-    shutil.copyfile(repo / "dist/ffxiv_new_char.apworld", checkout / "worlds/ffxiv_new_char.apworld")
+    package = checkout / "worlds/ffxiv_new_char.apworld"
+    shutil.copyfile(repo / "dist/ffxiv_new_char.apworld", package)
     sys.path.insert(0, str(checkout))
     os.chdir(checkout)
 
     os.environ["SKIP_REQUIREMENTS_UPDATE"] = "1"
     os.environ["AP_TEST_WORLDS"] = "ffxiv_new_char"
     sys.argv[1:] = []
+
+    from Utils import __version__, version_tuple
+    from worlds import failed_world_loads
+    from worlds.AutoWorld import AutoWorldRegister
+    from worlds.Files import APWorldContainer
+
+    manifest = APWorldContainer(package)
+    manifest.read()
+    if manifest.minimum_ap_version != version_tuple:
+        raise RuntimeError(f"Run against the APWorld minimum release {manifest.minimum_ap_version}; "
+                           f"the checkout reports {__version__}.")
+    if manifest.game not in AutoWorldRegister.world_types:
+        raise RuntimeError(f"Archipelago did not load the packaged world: "
+                           f"{failed_world_loads.get(manifest.game, manifest.game)}")
+    print(f"Verified the APWorld loads on Archipelago {__version__}", flush=True)
+
     tests = runpy.run_path(str(repo / "tests/test_progression.py"))
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(tests["ProgressionTests"])

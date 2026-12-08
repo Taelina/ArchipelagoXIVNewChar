@@ -104,6 +104,7 @@ try {
 - Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
 - Track checks and job caps in Dalamud with /apxiv.
 - Use the matching APWorld to generate a seed.
+- The APWorld requires Archipelago $($worldManifest.minimum_ap_version) or later.
 "@
     [IO.File]::WriteAllText((Join-Path $output 'ReleaseNotes.md'), "$notes`n", $utf8)
     $assets = @('latest.zip', 'ArchipelagoXIVNewChar.json', 'ffxiv_new_char.apworld',

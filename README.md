@@ -21,7 +21,7 @@ An Archipelago randomizer for a fresh Final Fantasy XIV character, with goals fr
 
 The person generating the multiworld needs to install the APWorld. Players joining an existing room can skip to **Connect in game**.
 
-1. Use Archipelago 0.6.9 or later. Download `ffxiv_new_char.apworld` from the same release as the plugin, then select **Install APWorld** in the Archipelago Launcher and choose the downloaded file.
+1. Use Archipelago 0.6.8 or later. Download `ffxiv_new_char.apworld` from the same release as the plugin, then select **Install APWorld** in the Archipelago Launcher and choose the downloaded file. Replace the APWorld from v0.16.0 if you already installed it.
 2. Copy `prototype.yaml` into Archipelago's `Players` folder. Choose a unique player `name`, set `starting_class`, and pick a `goal` from the table below. The game name in the YAML is `FFXIV New Character`.
 3. Use **Generate** in the Archipelago Launcher. Host the resulting seed ZIP through Archipelago or start a local server. Give the player their slot name, server address with port, and room password if one is set.
 
@@ -88,7 +88,7 @@ FFXIV New Character:
   fates_per_zone: 2
 ```
 
-With two FATE checks configured in each of the 17 zones, seed **1** was generated and verified for both ARR goals on Archipelago 0.6.9.
+CI generates both ARR goals on Archipelago 0.6.8 with two FATE checks per field zone.
 
 ## Heavensward
 

@@ -71,7 +71,7 @@ jobs:
     - uses: actions/checkout@v5
       with:
         repository: ArchipelagoMW/Archipelago
-        ref: e460ba590cadb8f8cc203e011c7bf96e82de3b8d
+        ref: 54803be064fc7e80c4628777ed0b46a9390f255f # Archipelago 0.6.8
         path: archipelago
     - uses: actions/setup-python@v5
       with:
