@@ -1,16 +1,18 @@
-name: Sample PR Builder for SamplePlugin
+name: Dalamud plugin release
 
 on:
   pull_request:
     branches: [ master ]
+  push:
+    tags: [ 'V*' ]
+
+permissions:
+  contents: read
 
 jobs:
 
   build:
     runs-on: windows-2022
-
-    env:
-      Solution_Name: SamplePlugin
 
     steps:
     - name: Checkout
@@ -21,19 +23,70 @@ jobs:
       with:
         dotnet-version: 10.0.x
 
+    - name: Install Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+
     - name: Download Dalamud
       run: |
         Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
         Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
 
-    - name: Build with dotnet
-      run: dotnet build --configuration Release
+    - name: Prepare and validate release assets
+      id: package
+      run: |
+        if ($env:GITHUB_REF_TYPE -eq 'tag') {
+          .\scripts\Prepare-Release.ps1 -ExpectedTag $env:GITHUB_REF_NAME
+        } else {
+          .\scripts\Prepare-Release.ps1
+        }
+        $releases = @(Get-ChildItem -LiteralPath ReleaseData -Directory)
+        if ($releases.Count -ne 1) { throw 'Expected one release output directory.' }
+        "directory=$($releases[0].FullName)" >> $env:GITHUB_OUTPUT
 
     - name: Store artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: SamplePlugin
-        path: .\SamplePlugin\bin\x64\Release\SamplePlugin\*
+        name: Dalamud-release
+        path: ${{ steps.package.outputs.directory }}/*
         if-no-files-found: error
-        retention-days: 1
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: Dalamud-release
+        path: release-assets
+
+    - name: Verify the tag and upload the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"
+        cd release-assets
+        sha256sum --check SHA256SUMS.txt
+        gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+          --notes-file ReleaseNotes.md latest.zip SamplePlugin.json ffxiv_new_char.apworld \
+          ArchipelagoXIVNewCharRep.json ReleaseNotes.md SHA256SUMS.txt
+
+    - name: Publish the Dalamud repository manifest
+      run: |
+        git switch "$DEFAULT_BRANCH"
+        cp release-assets/ArchipelagoXIVNewCharRep.json ArchipelagoXIVNewCharRep.json
+        git add ArchipelagoXIVNewCharRep.json
+        git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          commit -m "Publish Dalamud repository manifest for $GITHUB_REF_NAME"
+        git push origin "HEAD:$DEFAULT_BRANCH"
 

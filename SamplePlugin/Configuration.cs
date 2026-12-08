@@ -1,19 +1,22 @@
-﻿using Dalamud.Configuration;
-using System;
+﻿using System;
+using System.Collections.Generic;
+using Dalamud.Configuration;
 
 namespace SamplePlugin;
 
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 0;
+    public int Version { get; set; }
+    public string Address { get; set; } = "localhost:38281";
+    public string Slot { get; set; } = "";
+    public string ClientId { get; set; } = Guid.NewGuid().ToString();
+    public bool ValidateLevel { get; set; } = true;
+    public bool ShowTrapImages { get; set; } = true;
+    public string TrackerUrl { get; set; } = "";
+    public Dictionary<string, ulong> Characters { get; set; } = new();
+    public Dictionary<string, HashSet<long>> PendingChecks { get; set; } = new();
+    public Dictionary<string, int> TrapCursors { get; set; } = new();
 
-    public bool IsConfigWindowMovable { get; set; } = true;
-    public bool SomePropertyToBeSavedAndWithADefault { get; set; } = true;
-
-    // The below exists just to make saving less cumbersome
-    public void Save()
-    {
-        Plugin.PluginInterface.SavePluginConfig(this);
-    }
+    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

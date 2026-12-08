@@ -2,3 +2,7 @@
 obj/
 bin/
 *.user
+# Python caches and generated Archipelago packages
+__pycache__/
+dist/
+ReleaseData/

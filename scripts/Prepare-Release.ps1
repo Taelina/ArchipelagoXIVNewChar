@@ -1,0 +1,118 @@
+[CmdletBinding()]
+param(
+    [string]$Python = 'python',
+    [switch]$NoRestore,
+    [string]$ExpectedTag
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+Push-Location $repoRoot
+try {
+    [xml]$project = Get-Content -LiteralPath 'SamplePlugin/SamplePlugin.csproj' -Raw
+    $assemblyVersion = [version]$project.Project.PropertyGroup.Version
+    $version = $assemblyVersion.ToString(3)
+    $tag = "V$version"
+    if ($ExpectedTag -and $ExpectedTag -cne $tag) {
+        throw "The project version expects tag $tag, but the workflow received $ExpectedTag."
+    }
+
+    $buildArgs = @('build', 'SamplePlugin.slnx', '-c', 'Release')
+    if ($NoRestore) {
+        $buildArgs += '--no-restore'
+    }
+    & dotnet @buildArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+    & $Python build_apworld.py
+    if ($LASTEXITCODE -ne 0) { throw 'APWorld build failed.' }
+
+    $pluginOutput = 'SamplePlugin/bin/x64/Release'
+    $packagePath = "$pluginOutput/SamplePlugin/latest.zip"
+    $packageManifest = "$pluginOutput/SamplePlugin/SamplePlugin.json"
+    $manifest = Get-Content -LiteralPath $packageManifest -Raw | ConvertFrom-Json
+    $builtAssembly = [Reflection.AssemblyName]::GetAssemblyName(
+        (Resolve-Path -LiteralPath "$pluginOutput/SamplePlugin.dll").Path)
+    if ($builtAssembly.Version -ne $assemblyVersion -or $manifest.AssemblyVersion -ne $assemblyVersion.ToString() -or
+        $manifest.InternalName -ne $builtAssembly.Name) {
+        throw 'The packaged manifest and DLL do not match the project version and internal name.'
+    }
+    if ($manifest.DalamudApiLevel -ne 15) {
+        throw "Expected a Dalamud API 15 package. Got API $($manifest.DalamudApiLevel)."
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $packagePath).Path)
+    try {
+        foreach ($name in @('SamplePlugin.dll', 'SamplePlugin.json')) {
+            $entry = $zip.GetEntry($name)
+            if ($null -eq $entry -or $entry.Length -eq 0) { throw "Plugin ZIP is missing $name." }
+            $expected = (Get-FileHash -LiteralPath "$pluginOutput/$name" -Algorithm SHA256).Hash
+            $stream = $entry.Open()
+            try {
+                if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $expected) {
+                    throw "Packaged $name differs from the Release build."
+                }
+            }
+            finally { $stream.Dispose() }
+        }
+    }
+    finally { $zip.Dispose() }
+
+    $apworld = 'dist/ffxiv_new_char.apworld'
+    $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $apworld).Path)
+    try {
+        $entry = $zip.GetEntry('archipelago.json')
+        if ($null -eq $entry) { throw 'The APWorld is missing archipelago.json.' }
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try { $worldManifest = $reader.ReadToEnd() | ConvertFrom-Json }
+        finally { $reader.Dispose() }
+        if ($worldManifest.world_version -ne $version) { throw 'The APWorld version differs from the plugin version.' }
+    }
+    finally { $zip.Dispose() }
+
+    $output = Join-Path $repoRoot "ReleaseData/$tag"
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    Copy-Item -LiteralPath $packagePath, $packageManifest, $apworld -Destination $output -Force
+    $download = "$($manifest.RepoUrl)/releases/download/$tag/latest.zip"
+    $repository = [ordered]@{
+        Author = $manifest.Author
+        Name = $manifest.Name
+        Description = $manifest.Description
+        InternalName = $manifest.InternalName
+        AssemblyVersion = $manifest.AssemblyVersion
+        TestingAssemblyVersion = $manifest.AssemblyVersion
+        RepoUrl = $manifest.RepoUrl
+        ApplicableVersion = $manifest.ApplicableVersion
+        DalamudApiLevel = $manifest.DalamudApiLevel
+        Punchline = $manifest.Punchline
+        IsHide = $false
+        IsTestingExclusive = $false
+        DownloadLinkInstall = $download
+        DownloadLinkTesting = $download
+        DownloadLinkUpdate = $download
+        LastUpdate = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    }
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $repositoryJson = ConvertTo-Json -InputObject @($repository) -Depth 4
+    [IO.File]::WriteAllText((Join-Path $output 'ArchipelagoXIVNewCharRep.json'), "$repositoryJson`n", $utf8)
+
+    $notes = @"
+# FFXIV New Character Randomizer $version
+
+- Play either ARR goal with a new character in an Archipelago multiworld.
+- Track checks and job caps in Dalamud with /apxiv.
+- Use the matching APWorld to generate a seed.
+"@
+    [IO.File]::WriteAllText((Join-Path $output 'ReleaseNotes.md'), "$notes`n", $utf8)
+    $assets = @('latest.zip', 'SamplePlugin.json', 'ffxiv_new_char.apworld',
+                'ArchipelagoXIVNewCharRep.json', 'ReleaseNotes.md')
+    $checksums = foreach ($asset in $assets) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $asset"
+    }
+    [IO.File]::WriteAllText((Join-Path $output 'SHA256SUMS.txt'), ($checksums -join "`n") + "`n", $utf8)
+    Write-Host "Validated release bundle at $output"
+}
+finally { Pop-Location }

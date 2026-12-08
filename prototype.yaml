@@ -1,0 +1,19 @@
+name: FFXIV
+game: FFXIV New Character
+FFXIV New Character:
+  starting_class: marauder
+  fates_per_zone: 3
+  synced_duties: false
+  fishing: true
+  crafting_gathering_progression: false
+  crafting_checks: 24
+  gathering_checks: 16
+  fishing_checks: 6
+  recipe_level_unlocks: false
+  gathering_target_unlocks: false
+  trap_percentage: 10
+  optional_duty_preset: none
+  include_optional_duties: []
+  exclude_optional_duties: []
+  extra_dungeons: 0
+  goal: prototype

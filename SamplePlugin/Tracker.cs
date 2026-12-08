@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace SamplePlugin;
+
+internal sealed record Check(long Id, string Name, string Kind, string Zone, int Level, string Job,
+    long[] Items, long[] Checks, uint ItemId = 0, uint DutyId = 0, uint[]? Enemies = null,
+    uint EncounterObject = 0, bool FinalBoss = false, uint InstanceId = 0, uint QuestId = 0, uint SuccessorEnemy = 0, uint[]? QuestAliases = null, long[]? AnyChecks = null, uint AetheryteId = 0, uint TerritoryId = 0)
+{
+    public bool DutyClearProvesBoss { get; init; }
+
+    // Schema 1 rooms created before game data was shipped in slot data.
+    public uint CraftResult => ItemId != 0 ? ItemId : Id == 0xFF1407 ? 4847u : 0;
+    public uint GameDuty => DutyId != 0 ? DutyId : Id is 0xFF1408 or 0xFF143C or 0xFF143D or 0xFF143E ? 4u : 0;
+    public uint GameInstance => InstanceId != 0 ? InstanceId : GameDuty;
+    public uint[] BossEnemies => Enemies ?? (Id == 0xFF143C ? [1204u] : []);
+    public uint BossResultObject => EncounterObject != 0 ? EncounterObject : Id == 0xFF143D ? 2000255u : 0;
+    public bool IsFinalBoss => FinalBoss || Id == 0xFF143E;
+}
+
+internal sealed record Seed(int Schema, long Goal, bool SyncedDuties, Check[] Checks,
+    Dictionary<long, string> Items, long CapItem, long CraftJobItem, Dictionary<string, long>? Regions = null, Dictionary<string, long>? JobCapItems = null,
+    Dictionary<string, string>? JobAliases = null, string StartingClass = "MRD",
+    string[]? StartingRegions = null)
+{
+    public Dictionary<long, string>? TrapMessages { get; init; }
+    public Dictionary<string, JobCapRule>? JobCapRules { get; init; }
+}
+
+internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap, int LevelsPerItem = 5);
+
+internal sealed class Tracker(Configuration configuration) : IDisposable
+{
+    private const string Game = "FFXIV New Character";
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+    };
+
+    private ArchipelagoConnection? connection;
+    private readonly List<long> received = new();
+    private readonly Dictionary<long, int> itemCounts = new();
+    private readonly HashSet<long> checkedLocations = new();
+    private readonly HashSet<long> sentChecks = new();
+    private HashSet<long> pending = new();
+    private Dictionary<long, string> itemNames = new();
+    private Dictionary<long, string> locationNames = new();
+    private Dictionary<long, Check> checksById = new();
+    private string? roomSeed;
+    private string? roomSlotKey;
+    private int trapCursor;
+    private string slot = "";
+    private string password = "";
+    private ulong connectingCharacter;
+    private string? connectingClass;
+    private ulong boundCharacter;
+    private bool syncing;
+    private bool goalSent;
+    private DateTime connectedBy;
+
+    public Seed? Seed { get; private set; }
+    public string Status { get; private set; } = "Disconnected";
+    public bool Active => connection != null;
+    public string StartingClass => Seed?.StartingClass ?? "MRD";
+    public int StartingCap => JobCap(StartingClass);
+
+    public string JobTrack(string job) => Seed?.JobAliases?.GetValueOrDefault(job)
+        ?? (job == "WAR" && !HasJobTrack(job) ? "MRD" : job);
+
+    public bool HasJobTrack(string job) => Seed is { } seed && (job == seed.StartingClass ||
+        seed.JobCapRules?.ContainsKey(job) == true || seed.JobCapItems?.ContainsKey(job) == true);
+
+    public int JobCap(string job)
+    {
+        if (Seed is not { } seed)
+            return 0;
+        var track = JobTrack(job);
+        if (seed.JobCapRules?.TryGetValue(track, out var rule) == true)
+        {
+            var count = CountItem(rule.Item);
+            return rule.StartingCap > 0
+                ? rule.StartingCap + rule.LevelsPerItem * count
+                : count == 0 ? 0 : rule.FirstUnlockCap + rule.LevelsPerItem * (count - 1);
+        }
+        var item = seed.JobCapItems?.GetValueOrDefault(track) ?? (track switch
+        {
+            var starter when starter == seed.StartingClass => seed.CapItem,
+            "CUL" => seed.CraftJobItem,
+            _ => 0,
+        });
+        return (track == seed.StartingClass ? 5 : 0) + 5 * CountItem(item);
+    }
+    public bool HasItem(long id) => CountItem(id) > 0;
+    public bool IsChecked(long id) => checkedLocations.Contains(id);
+    public bool IsPending(long id) => pending.Contains(id);
+    public int CountItem(long id) => itemCounts.GetValueOrDefault(id);
+    public string ItemName(long id) => itemNames.GetValueOrDefault(id) ??
+        Seed?.Items.GetValueOrDefault(id) ?? $"Item {id}";
+    public string LocationName(Check check) => locationNames.GetValueOrDefault(check.Id) ?? check.Name;
+
+    public void Connect(string address, string requestedSlot, string roomPassword, ulong character, string? firstClass = null)
+    {
+        if (Active)
+            return;
+
+        if (character == 0 || firstClass == "" || string.IsNullOrWhiteSpace(requestedSlot))
+        {
+            Status = "Log in to FFXIV and enter your Archipelago slot name.";
+            return;
+        }
+
+        var endpoint = address.Contains("://", StringComparison.Ordinal) ? address : $"ws://{address}";
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("ws" or "wss") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
+        {
+            Status = "Enter a server address such as localhost:38281 or a wss:// URL.";
+            return;
+        }
+
+        slot = requestedSlot.Trim();
+        password = roomPassword;
+        connectingCharacter = character;
+        connectingClass = firstClass;
+        roomSeed = null;
+        roomSlotKey = null;
+        trapCursor = 0;
+        Seed = null;
+        itemNames = new();
+        locationNames = new();
+        checksById = new();
+        received.Clear();
+        itemCounts.Clear();
+        checkedLocations.Clear();
+        sentChecks.Clear();
+        pending = new();
+        syncing = false;
+        goalSent = false;
+        connectedBy = DateTime.UtcNow.AddSeconds(20);
+        connection = new ArchipelagoConnection(uri);
+        Status = "Connectingâ€¦";
+    }
+
+    public void Update(ulong character)
+    {
+        if (connection is not { } current)
+            return;
+
+        try
+        {
+            while (current.Incoming.TryDequeue(out var packet))
+                Handle(packet);
+
+            if (current.Completion.IsCompleted)
+            {
+                Disconnect(current.Completion.Exception?.GetBaseException().Message ?? "Connection closed.");
+                return;
+            }
+
+            if (Seed == null && DateTime.UtcNow >= connectedBy)
+            {
+                Disconnect("Archipelago login timed out.");
+                return;
+            }
+
+            if (Seed == null || syncing)
+                return;
+
+            if (character != boundCharacter)
+            {
+                Status = "Log in to the character bound to this run.";
+                return;
+            }
+
+            Status = "Connected";
+            var unsent = pending.Where(id => !sentChecks.Contains(id)).ToArray();
+            if (unsent.Length != 0 && current.Send(new { cmd = "LocationChecks", locations = unsent }))
+                sentChecks.UnionWith(unsent);
+            if (!goalSent && IsChecked(Seed.Goal))
+                goalSent = current.Send(new { cmd = "StatusUpdate", status = 30 });
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or
+                                      KeyNotFoundException or FormatException or ArgumentException)
+        {
+            Disconnect($"Archipelago data error: {ex.Message}");
+        }
+    }
+
+    private void Handle(JsonElement packet)
+    {
+        switch (packet.GetProperty("cmd").GetString())
+        {
+            case "RoomInfo":
+                roomSeed = packet.GetProperty("seed_name").GetString();
+                connection!.Send(new { cmd = "GetDataPackage", games = new[] { Game } });
+                connection!.Send(new
+                {
+                    cmd = "Connect", game = Game, name = slot, password,
+                    uuid = configuration.ClientId, tags = Array.Empty<string>(), items_handling = 7,
+                    version = new { major = 0, minor = 6, build = 0, @class = "Version" },
+                });
+                password = "";
+                break;
+            case "DataPackage":
+                if (packet.TryGetProperty("data", out var data) && data.TryGetProperty("games", out var games) &&
+                    games.TryGetProperty(Game, out var game))
+                {
+                    if (game.TryGetProperty("item_name_to_id", out var items))
+                        itemNames = ReadNames(items);
+                    if (game.TryGetProperty("location_name_to_id", out var locationsByName))
+                        locationNames = ReadNames(locationsByName);
+                }
+                break;
+            case "ConnectionRefused":
+                var errors = packet.GetProperty("errors").EnumerateArray().Select(error => error.GetString());
+                throw new InvalidOperationException($"Login refused ({string.Join(", ", errors)})");
+            case "Connected":
+                var seed = packet.GetProperty("slot_data").Deserialize<Seed>(JsonOptions);
+                if (roomSeed == null || seed is not { Schema: 1 })
+                    throw new InvalidOperationException("This slot does not use the supported FFXIV prototype schema.");
+                if (connectingClass is not null && connectingClass != seed.StartingClass)
+                    throw new InvalidOperationException($"This slot starts as {seed.StartingClass}, but your character started as {connectingClass}.");
+                var team = packet.GetProperty("team").GetRawText();
+                var slotId = packet.GetProperty("slot").GetRawText();
+                var key = JsonSerializer.Serialize(seed.StartingRegions == null
+                    ? new[] { roomSeed, team, slotId }
+                    : new[] { roomSeed, team, slotId, seed.StartingClass, seed.Goal.ToString() });
+                if (configuration.Characters.TryGetValue(key, out boundCharacter) && boundCharacter != connectingCharacter)
+                    throw new InvalidOperationException("This seed slot is bound to another FFXIV character.");
+                boundCharacter = connectingCharacter;
+                configuration.Characters[key] = boundCharacter;
+                if (!configuration.PendingChecks.TryGetValue(key, out pending!))
+                    configuration.PendingChecks[key] = pending = new HashSet<long>();
+
+                var checkedIds = packet.GetProperty("checked_locations");
+                var known = packet.GetProperty("missing_locations").EnumerateArray()
+                    .Concat(checkedIds.EnumerateArray()).Select(id => id.GetInt64()).ToHashSet();
+                if (!known.SetEquals(seed.Checks.Select(check => check.Id)))
+                    throw new InvalidOperationException("The tracker catalog differs from the server's checks.");
+                Seed = seed;
+                checksById = seed.Checks.ToDictionary(check => check.Id);
+                roomSlotKey = key;
+                trapCursor = configuration.TrapCursors.GetValueOrDefault(key);
+                UpdateChecked(checkedIds);
+                configuration.Save();
+                break;
+            case "ReceivedItems":
+                var index = packet.GetProperty("index").GetInt32();
+                if (index == 0)
+                {
+                    received.Clear();
+                    itemCounts.Clear();
+                    syncing = false;
+                }
+                if (index < 0 || index > received.Count)
+                {
+                    if (!syncing)
+                        connection!.Send(new { cmd = "Sync" });
+                    syncing = true;
+                    break;
+                }
+                foreach (var item in packet.GetProperty("items").EnumerateArray().Skip(received.Count - index))
+                {
+                    var id = item.GetProperty("item").GetInt64();
+                    received.Add(id);
+                    itemCounts[id] = CountItem(id) + 1;
+                }
+                break;
+            case "RoomUpdate":
+                if (packet.TryGetProperty("checked_locations", out var locations))
+                    UpdateChecked(locations);
+                break;
+        }
+    }
+
+    private static Dictionary<long, string> ReadNames(JsonElement names) => names.EnumerateObject()
+        .GroupBy(entry => entry.Value.GetInt64())
+        .ToDictionary(group => group.Key, group => group.First().Name);
+
+    private void UpdateChecked(JsonElement locations)
+    {
+        foreach (var id in locations.EnumerateArray())
+            checkedLocations.Add(id.GetInt64());
+
+        if (pending.RemoveWhere(checkedLocations.Contains) != 0)
+            configuration.Save();
+    }
+
+    public bool CanReport(ulong character) =>
+        character != 0 && character == boundCharacter && Seed != null && !syncing &&
+        connection is { Completion.IsCompleted: false };
+
+    public string? TakeTrap(ulong character)
+    {
+        if (!CanReport(character) || roomSlotKey is not { } key || Seed?.TrapMessages is not { Count: > 0 } traps)
+            return null;
+
+        while (trapCursor < received.Count)
+        {
+            var item = received[trapCursor++];
+            if (!traps.TryGetValue(item, out var message))
+                continue;
+
+            configuration.TrapCursors[key] = trapCursor;
+            configuration.Save();
+            return message;
+        }
+        return null;
+    }
+
+    public string? Blocker(Check check)
+    {
+        if (Seed is not { } seed)
+            return "Waiting for slot data";
+        if (check.Items.FirstOrDefault(id => !HasItem(id)) is var missing && missing != 0)
+            return $"Needs {ItemName(missing)}";
+        if (check.Checks.FirstOrDefault(id => !IsChecked(id) && !IsPending(id)) is var prerequisite && prerequisite != 0)
+            return checksById.TryGetValue(prerequisite, out var previous)
+                ? $"Needs {LocationName(previous)}" : $"Needs check {prerequisite}";
+        if (check.AnyChecks is { Length: > 0 } alternatives &&
+            !alternatives.Any(id => IsChecked(id) || IsPending(id)))
+            return "Needs a preceding quest on your story branch";
+        if (JobCap(check.Job) < check.Level)
+            return $"Needs {check.Job} cap {check.Level}";
+        return null;
+    }
+
+    public void Report(Check check, ulong character)
+    {
+        if (CanReport(character) && !IsChecked(check.Id) && Blocker(check) == null && pending.Add(check.Id))
+            configuration.Save();
+    }
+
+    public void Disconnect(string status = "Disconnected")
+    {
+        connection?.Dispose();
+        connection = null;
+        password = "";
+        Status = status;
+    }
+
+    public void Dispose() => Disconnect();
+}

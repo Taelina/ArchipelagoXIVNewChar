@@ -1,0 +1,23 @@
+# AGENTS.md
+
+## Project
+
+Build an Archipelago randomizer for a fresh FFXIV character. The Dalamud plugin binds one character to a slot and shares stable check and item IDs with the APWorld. See [PLAN.md](PLAN.md) for milestones and [README.md](README.md) for setup.
+
+## Seed rules
+
+- Select the starting class in YAML. Start with that class at cap 5, its capital, and its first questing zone.
+- Use one unlock item per zone and one per full duty. Record each boss encounter separately. When an encounter has multiple enemies or repeats a boss name, distinguish the encounter and avoid granting several checks for one clear.
+- A class unlock includes its job upgrades after their native requirements are met. Those classes and jobs share a cap. A first standalone job item grants access and a cap of its native starting level plus five. Later job items add five levels.
+- Check every placement across the multiworld. Every location holding an item must be reachable and each item must be usable when received. Native prerequisites still apply. The native unlock check can award its own unlock.
+- Stop the seed at the chosen goal. Ultima Weapon ends the base ARR route. Vishap ends the post-ARR route and is credited through the current Steps of Faith solo quest. Exclude content and items after the chosen endpoint.
+- Include eligible MSQ and class/job quests. When adding further expansions, cover individual class/job quests through Shadowbringers. First Aetheryte attunements, FATE quotas per zone, duty bosses, and personal crafting/gathering targets are checks. One global YAML count applies to every FATE zone in the seed. FATE repeats count. One personal craft or gather can satisfy several matching targets.
+- Keep fishing independent of other gathering. Let YAML control synced-only duty credit, whether crafting and gathering can carry goal progression, and optional duty selection from presets down to individual duties.
+- Sample crafting, gathering, and fishing targets independently using seed-wide YAML counts. Support zero and all for each category. Optional recipe-band permits and material permits gate check credit with the existing job and region rules. Traps use spare reward slots and display once per receipt.
+
+## Client rules
+
+- At completion, validate the active job, level, region, and duty as applicable. Warn about locked content and cap violations. Permit the player to waive the upper level-cap check locally. The seed's synced-duty requirement still applies.
+- Credit only personal crafting, gathering, and FATE completions. Repeatable activities require a connected completion. Quests completed early or offline can be reconciled after their gates open. Native Duty Finder unlock checks use the game's persistent unlock flag.
+- Treat missing evidence of level sync as ineligible on synced-only seeds. Replay confirmed transport submissions safely after reconnect. Preserve compatibility with previously shipped check and item IDs.
+- Before claiming route changes work, run region and progression tests, verify both ARR cutoffs against generated seed data, and distinguish Archipelago integration tests from live FFXIV detector testing.

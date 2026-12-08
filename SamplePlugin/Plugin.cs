@@ -1,9 +1,14 @@
-﻿using Dalamud.Game.Command;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Dalamud.Game;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
-using System.IO;
-using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
+using Lumina.Excel.Sheets;
 using SamplePlugin.Windows;
 
 namespace SamplePlugin;
@@ -11,76 +16,229 @@ namespace SamplePlugin;
 public sealed class Plugin : IDalamudPlugin
 {
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
-    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
-    [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
-    [PluginService] internal static IClientState ClientState { get; private set; } = null!;
-    [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
-    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
-    [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] private static ICommandManager Commands { get; set; } = null!;
+    [PluginService] private static IClientState ClientState { get; set; } = null!;
+    [PluginService] private static IPlayerState PlayerState { get; set; } = null!;
+    [PluginService] private static IDataManager Data { get; set; } = null!;
+    [PluginService] private static IFramework Framework { get; set; } = null!;
+    [PluginService] private static IUnlockState Unlocks { get; set; } = null!;
+    [PluginService] private static IDutyState Duty { get; set; } = null!;
+    [PluginService] private static IChatGui Chat { get; set; } = null!;
+    [PluginService] private static IToastGui Toast { get; set; } = null!;
+    [PluginService] private static ITextureProvider Textures { get; set; } = null!;
 
-    private const string CommandName = "/pmycommand";
+    [PluginService] private static IGameInteropProvider Interop { get; set; } = null!;
+    [PluginService] private static IPluginLog Log { get; set; } = null!;
+    [PluginService] private static IObjectTable Objects { get; set; } = null!;
 
-    public Configuration Configuration { get; init; }
+    private const string Command = "/apxiv";
+    private readonly WindowSystem windows = new("FFXIV New Character");
+    private readonly MainWindow main;
+    private readonly GameplayChecks gameplayChecks;
+    private readonly TrapMemeOverlay trapMemes;
+    private readonly Dictionary<string, Quest[]> quests = new();
+    private readonly Dictionary<uint, (string Code, uint Parent)> jobs;
+    private DateTime nextScan;
+    private DateTime nextTrap;
+    private int previewTrapRequested;
+    private bool previewTrapActive;
+    private string? previousWarning;
 
-    public readonly WindowSystem WindowSystem = new("SamplePlugin");
-    private ConfigWindow ConfigWindow { get; init; }
-    private MainWindow MainWindow { get; init; }
+    internal Configuration Configuration { get; }
+    internal Tracker Tracker { get; }
+    internal WebTracker RoomTracker { get; } = new();
+    internal bool FateDetectionAvailable => gameplayChecks.FateDetectionAvailable;
+    internal ulong Character => PlayerState.IsLoaded ? PlayerState.ContentId : 0;
+    internal string FirstClass => PlayerState.IsLoaded
+        ? jobs.GetValueOrDefault(PlayerState.FirstClass.RowId).Code ?? ""
+        : "";
+    internal string Job => PlayerState.IsLoaded
+        ? jobs.GetValueOrDefault(PlayerState.ClassJob.RowId).Code ?? ""
+        : "";
+    internal string ActiveJobTrack
+    {
+        get
+        {
+            var job = Job;
+            var track = Tracker.JobTrack(job);
+            if (job != track || Tracker.HasJobTrack(track) || job.Length == 0)
+                return track;
+            var parentId = jobs.GetValueOrDefault(PlayerState.ClassJob.RowId).Parent;
+            var parent = jobs.GetValueOrDefault(parentId).Code;
+            return parent is { Length: > 0 } && Tracker.HasJobTrack(parent) ? parent : track;
+        }
+    }
+    internal int Level => PlayerState.IsLoaded && PlayerState.ClassJob.IsValid
+        ? PlayerState.GetClassJobLevel(PlayerState.ClassJob.Value)
+        : 0;
+    internal bool CanPreviewTrap => !trapMemes.IsBusy && Volatile.Read(ref previewTrapRequested) == 0;
+    internal void PreviewTrap() => Interlocked.Exchange(ref previewTrapRequested, 1);
+
+    internal string Zone
+    {
+        get
+        {
+            if (Duty.ContentFinderCondition is { RowId: > 0 } duty &&
+                Data.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English).TryGetRow(duty.RowId, out var content))
+                return content.Name.ToString();
+            if (!Data.GetExcelSheet<TerritoryType>(ClientLanguage.English)
+                    .TryGetRow(ClientState.TerritoryType, out var territory))
+                return "";
+            var name = territory.PlaceName.ValueNullable?.Name.ToString() ?? "";
+            if (name.StartsWith("Limsa Lominsa", StringComparison.Ordinal))
+                return "Limsa Lominsa";
+            if (name.StartsWith("Ul'dah", StringComparison.Ordinal))
+                return "Ul'dah";
+            return name is "New Gridania" or "Old Gridania" ? "Gridania" : name;
+        }
+    }
 
     public Plugin()
     {
+        jobs = Data.GetExcelSheet<ClassJob>(ClientLanguage.English).ToDictionary(
+            row => row.RowId, row => (row.Abbreviation.ToString(), row.ClassJobParent.RowId));
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-
-        // You might normally want to embed resources and load them from the manifest stream
-        var goatImagePath = Path.Combine(PluginInterface.AssemblyLocation.Directory?.FullName!, "goat.png");
-
-        ConfigWindow = new ConfigWindow(this);
-        MainWindow = new MainWindow(this, goatImagePath);
-
-        WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
-
-        CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+        Tracker = new Tracker(Configuration);
+        trapMemes = new TrapMemeOverlay(Textures, Toast, Log);
+        gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log);
+        main = new MainWindow(this);
+        windows.AddWindow(main);
+        Commands.AddHandler(Command, new CommandInfo((_, _) => main.Toggle())
         {
-            HelpMessage = "A useful message to display in /xlhelp"
+            HelpMessage = "Open the Archipelago tracker.",
         });
+        PluginInterface.UiBuilder.Draw += windows.Draw;
+        PluginInterface.UiBuilder.Draw += trapMemes.Draw;
+        PluginInterface.UiBuilder.OpenMainUi += main.Toggle;
+        PluginInterface.UiBuilder.OpenConfigUi += main.Toggle;
+        Framework.Update += Update;
+    }
 
-        // Tell the UI system that we want our windows to be drawn through the window system
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+    private void Update(IFramework framework)
+    {
+        gameplayChecks.Update();
+        Tracker.Update(Character);
+        if (!trapMemes.IsBusy)
+        {
+            previewTrapActive = Interlocked.Exchange(ref previewTrapRequested, 0) != 0;
+            if (previewTrapActive)
+                trapMemes.Show("Archipelago meme trap preview");
+        }
+        if (!Tracker.CanReport(Character))
+        {
+            if (!previewTrapActive)
+                trapMemes.Clear();
+            previousWarning = null;
+            return;
+        }
 
-        // This adds a button to the plugin installer entry of this plugin which allows
-        // toggling the display status of the configuration ui
-        PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
+        if (!Configuration.ShowTrapImages && !previewTrapActive)
+            trapMemes.Clear();
+        if (!trapMemes.IsBusy && DateTime.UtcNow >= nextTrap && Tracker.TakeTrap(Character) is { } trap)
+        {
+            if (Configuration.ShowTrapImages)
+                trapMemes.Show(trap);
+            else
+                Toast.ShowNormal(trap);
+            Chat.Print(trap, "Archipelago Trap");
+            nextTrap = DateTime.UtcNow.AddSeconds(3);
+        }
 
-        // Adds another button doing the same but for the main ui of the plugin
-        PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
+        if (DateTime.UtcNow < nextScan)
+            return;
 
-        // Add a simple message to the log with level set to information
-        // Use /xllog to open the log window in-game
-        // Example Output: 00:57:54.959 | INF | [SamplePlugin] ===A cool log message from Sample Plugin===
-        Log.Information($"===A cool log message from {PluginInterface.Manifest.Name}===");
+        nextScan = DateTime.UtcNow.AddSeconds(1);
+        var seed = Tracker.Seed!;
+        foreach (var check in seed.Checks.Where(check => check.Kind == "quest"))
+        {
+            if (Tracker.IsChecked(check.Id) || Tracker.IsPending(check.Id) || Tracker.Blocker(check) != null)
+                continue;
+
+            if (check.QuestId != 0)
+            {
+                if (IsQuestCompleted(check.QuestId) ||
+                    check.QuestAliases?.Any(IsQuestCompleted) == true)
+                    Tracker.Report(check, Character);
+                continue;
+            }
+
+            if (!quests.TryGetValue(check.Name, out var rows))
+            {
+                rows = Data.GetExcelSheet<Quest>(ClientLanguage.English)
+                    .Where(quest => quest.Name.ToString() == check.Name).ToArray();
+                quests[check.Name] = rows;
+            }
+
+            if (rows.Length == 1 && Unlocks.IsQuestCompleted(rows[0]))
+                Tracker.Report(check, Character);
+        }
+
+        foreach (var check in seed.Checks.Where(check => check.Kind == "duty_access" && check.GameDuty != 0))
+        {
+            if (!Tracker.IsChecked(check.Id) && !Tracker.IsPending(check.Id) &&
+                Tracker.Blocker(check) == null &&
+                Data.GetExcelSheet<InstanceContent>().TryGetRow(check.GameInstance, out var instance) &&
+                Unlocks.IsInstanceContentUnlocked(instance))
+                Tracker.Report(check, Character);
+        }
+
+        var zone = Zone;
+        var job = Job;
+        var cap = Tracker.JobCap(ActiveJobTrack);
+        string? warning = job.Length == 0 ? null
+            : cap == 0 ? $"{job} is locked in this seed."
+            : Level > cap ? $"Level {Level} exceeds your {ActiveJobTrack} cap of {cap}."
+            : null;
+
+        var dutyId = Duty.ContentFinderCondition.RowId;
+        var contentCheck = seed.Checks.FirstOrDefault(check => check.Items.Length > 0 &&
+            (check.Kind == "attunement" && check.Zone == zone ||
+             check.Kind == "boss" && dutyId != 0 && check.GameDuty == dutyId));
+        if (seed.Regions?.TryGetValue(zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
+            warning = warning == null ? $"{zone} is locked." : $"{warning} {zone} is locked.";
+        else if (contentCheck != null && Tracker.Blocker(contentCheck) is { } contentWarning)
+            warning = warning == null ? contentWarning : $"{warning} {contentWarning}";
+
+        if (warning != null && warning != previousWarning)
+            Chat.Print(warning, "Archipelago");
+        previousWarning = warning;
+    }
+
+    private static bool IsQuestCompleted(uint id) =>
+        Data.GetExcelSheet<Quest>().TryGetRow(id, out var quest) && Unlocks.IsQuestCompleted(quest);
+
+    internal string? ReportBlocker(Check check)
+    {
+        if (!Tracker.CanReport(Character))
+            return "Connect on the bound character to report checks.";
+        var jobMatches = ActiveJobTrack == check.Job;
+        if (!jobMatches)
+            return $"Requires {check.Job}.";
+        if (Level < check.Level)
+            return $"Requires level {check.Level}.";
+        var cap = Tracker.JobCap(ActiveJobTrack);
+        if (Configuration.ValidateLevel && Level > cap)
+            return $"Current level exceeds the cap of {cap}.";
+        var wrongLocation = check.Kind == "boss" && check.GameDuty != 0
+            ? Duty.ContentFinderCondition.RowId != check.GameDuty
+            : check.TerritoryId != 0 ? ClientState.TerritoryType != check.TerritoryId : Zone != check.Zone;
+        if (wrongLocation)
+            return $"Report from {check.Zone}.";
+        return null;
     }
 
     public void Dispose()
     {
-        // Unregister all actions to not leak anything during disposal of plugin
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
-        
-        WindowSystem.RemoveAllWindows();
-
-        ConfigWindow.Dispose();
-        MainWindow.Dispose();
-
-        CommandManager.RemoveHandler(CommandName);
+        Framework.Update -= Update;
+        PluginInterface.UiBuilder.Draw -= windows.Draw;
+        PluginInterface.UiBuilder.Draw -= trapMemes.Draw;
+        PluginInterface.UiBuilder.OpenMainUi -= main.Toggle;
+        PluginInterface.UiBuilder.OpenConfigUi -= main.Toggle;
+        Commands.RemoveHandler(Command);
+        windows.RemoveAllWindows();
+        gameplayChecks.Dispose();
+        trapMemes.Dispose();
+        RoomTracker.Dispose();
+        Tracker.Dispose();
     }
-
-    private void OnCommand(string command, string args)
-    {
-        // In response to the slash command, toggle the display status of our main ui
-        MainWindow.Toggle();
-    }
-    
-    public void ToggleConfigUi() => ConfigWindow.Toggle();
-    public void ToggleMainUi() => MainWindow.Toggle();
 }
