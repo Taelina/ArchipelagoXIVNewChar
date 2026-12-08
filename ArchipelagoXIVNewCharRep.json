@@ -1,0 +1,20 @@
+[
+  {
+    "Author": "Taelina",
+    "Name": "FFXIV New Character Randomizer",
+    "Description": "Connect to Archipelago and track progression through Final Fantasy XIV's A Realm Reborn.",
+    "InternalName": "SamplePlugin",
+    "AssemblyVersion": "0.11.0.0",
+    "TestingAssemblyVersion": "0.11.0.0",
+    "RepoUrl": "https://github.com/Taelina/ArchipelagoXIVNewChar",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Punchline": "Play FFXIV in an Archipelago multiworld.",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.11.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.11.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.11.0/latest.zip",
+    "LastUpdate": "1796738460"
+  }
+]
