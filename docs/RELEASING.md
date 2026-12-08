@@ -27,4 +27,6 @@ Version 0.15.0 uses the Dalamud internal name `ArchipelagoXIVNewChar`. Disable t
 
 ## Verification
 
-Run `dotnet test tests/Plugin/Plugin.Tests.csproj -c Release` to test the tracker and its WebSocket exchange without FFXIV. To verify the APWorld, install `tests/requirements.txt`, run `python build_apworld.py`, and pass a dedicated Archipelago source checkout to `python tests/verify_apworld.py <checkout>`. The runner installs the packaged world there, runs the progression suite, and generates a room for every goal. CI runs both suites on pushes and pull requests before tag publication. Live gameplay detection requires an in-game check.
+Run `.\scripts\Test-PluginCoverage.ps1` on Windows with the Dalamud development libraries installed. The tests exercise the production assembly using local WebSocket and HTTP servers, simulated Dalamud services, and headless ImGui. The script requires at least 80% line coverage and writes a Cobertura report. CI uploads the report as the `plugin-coverage` artifact. Live gameplay detection still requires an in-game check.
+
+To verify the APWorld, install `tests/requirements.txt`, run `python build_apworld.py`, and pass a dedicated Archipelago source checkout to `python tests/verify_apworld.py <checkout>`. The runner installs the packaged world there, runs the progression suite, and generates a room for every goal. CI runs both suites on pushes and pull requests before tag publication.

@@ -1,0 +1,239 @@
+using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using Lumina.Text.ReadOnly;
+using Xunit;
+
+namespace ArchipelagoXIVNewChar;
+
+public sealed class GameplayTests
+{
+    private static Check Check(long id, string kind, string job = "MRD", long[]? items = null, long[]? checks = null) =>
+        new(id, $"Check {id}", kind, "Limsa Lominsa", 1, job, items ?? [], checks ?? []);
+
+    [Fact]
+    public async Task PersistentUnlocksWaitForSeedGatesAndCreditQuestAliases()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Quests.Add(301);
+        game.DutyUnlocks.Add(8);
+        game.Job = 2;
+        game.Zone = "Gridania";
+        await room.Seed(tracker,
+            [Check(1, "quest", items: [20]) with { QuestId = 300, QuestAliases = [301] },
+             Check(2, "duty_access", checks: [1]) with { DutyId = 4, InstanceId = 8 }]);
+        game.Scan();
+        Assert.False(tracker.IsPending(1));
+        Assert.False(tracker.IsPending(2));
+        Assert.Equal("Gridania is locked.", Assert.Single(game.Warnings));
+        game.Scan();
+        Assert.Single(game.Warnings);
+        await room.Items(20);
+        await room.Pump(tracker, () => tracker.HasItem(20));
+        game.Scan();
+        Assert.True(tracker.IsPending(1));
+        Assert.True(tracker.IsPending(2));
+        Assert.Equal("WAR", game.Plugin.Job);
+        Assert.Equal("MRD", game.Plugin.ActiveJobTrack);
+        Assert.Equal("MRD", game.Plugin.FirstClass);
+    }
+
+    [Fact]
+    public async Task PersonalProductionAppliesJobLevelAndTerritoryAndCanCreditMultipleTargets()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Log(1156, 4847); // offline
+        await room.Seed(tracker,
+            [Check(1, "craft", "CUL") with { ItemId = 4847, TerritoryId = 129, Level = 3 },
+             Check(2, "craft", "CUL") with { ItemId = 4847, TerritoryId = 129 },
+             Check(3, "fish", "CUL") with { ItemId = 4847, Spearfishing = true },
+             Check(4, "gather", "CUL") with { ItemId = 4847 }], received: [11]);
+        var first = tracker.Seed!.Checks[0];
+        Assert.Equal("Requires CUL.", game.Plugin.ReportBlocker(first));
+        game.Job = 3;
+        game.Level = 2;
+        Assert.Equal("Requires level 3.", game.Plugin.ReportBlocker(first));
+        game.Level = 6;
+        Assert.Equal("Current level exceeds the cap of 5.", game.Plugin.ReportBlocker(first));
+        game.Config.ValidateLevel = false;
+        game.Territory = 130;
+        Assert.Equal("Report from Limsa Lominsa.", game.Plugin.ReportBlocker(first));
+        game.Log(1156, 4847);
+        Assert.False(tracker.IsPending(2));
+        game.Territory = 129;
+        game.Log(1156, 4847, Player("Other", 7));
+        game.Log(1156, 4847, Player("Player", 8));
+        game.Log(1156);
+        Assert.False(tracker.IsPending(1));
+        game.Log(1157, 1_004_847, Player("Player", 7));
+        Assert.True(tracker.IsPending(1));
+        Assert.True(tracker.IsPending(2));
+        game.Log(3559, 4847);
+        Assert.False(tracker.IsPending(3));
+        game.Log(3576, 4847);
+        game.Log(1049, 4847);
+        Assert.True(tracker.IsPending(3));
+        Assert.True(tracker.IsPending(4));
+        game.Character = 0;
+        Assert.Equal(0, game.Plugin.Level);
+        Assert.Equal("", game.Plugin.FirstClass);
+        Assert.Equal("Connect on the bound character to report checks.", game.Plugin.ReportBlocker(first));
+    }
+
+    [Fact]
+    public async Task FatesDeduplicatePacketsAndAttunementsAreCreditedOnFirstObservationInZone()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker,
+            [Check(1, "attunement") with { TerritoryId = 129, AetheryteId = 10 },
+             Check(0xFF1402, "attunement"), Check(2, "fate") with { TerritoryId = 129 }, Check(3, "fate")]);
+        game.Attunements.Add(8);
+        game.Tick();
+        Assert.False(tracker.IsPending(0xFF1402));
+        game.Attunements.Add(10);
+        game.Territory = 130;
+        game.Tick();
+        Assert.False(tracker.IsPending(1));
+        game.Territory = 129;
+        game.Tick();
+        Assert.True(tracker.IsPending(1));
+        game.Fate(22, 100);
+        game.Fate(22, 100);
+        game.Fate(22, 0);
+        Assert.True(tracker.IsPending(2));
+        Assert.False(tracker.IsPending(3));
+        game.Fate(22, 200);
+        Assert.True(tracker.IsPending(3));
+    }
+
+    [Fact]
+    public async Task DungeonRequiresSyncAndTracksSeparateEncountersAcrossWipes()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Duty = 4;
+        await room.Seed(tracker,
+            [Check(1, "boss") with { DutyId = 4, Enemies = [100, 100] },
+             Check(2, "boss") with { DutyId = 4, Enemies = [101], DutyClearProvesBoss = true },
+             Check(3, "boss") with { DutyId = 4, FinalBoss = true },
+             Check(4, "boss") with { DutyId = 4, EncounterObject = 80 }]);
+        game.Queue = new(true, true, false, false);
+        game.ZoneIn();
+        game.DutyEvent("DutyCompleted");
+        Assert.False(tracker.IsPending(3));
+        game.Queue = new(false, true, true, false);
+        game.ZoneIn();
+        game.DutyEvent("DutyStarted");
+        game.Log(4676);
+        ulong hp = 5;
+        game.Actors.Add(Boss(1, 100, () => hp));
+        game.Tick();
+        hp = 0;
+        game.Tick();
+        Assert.False(tracker.IsPending(1));
+        game.DutyEvent("DutyWiped");
+        hp = 5;
+        game.Actors.Add(Boss(2, 100, () => hp));
+        game.Tick();
+        hp = 0;
+        game.Tick();
+        Assert.True(tracker.IsPending(1));
+        game.Actors.Add(Boss(3, 1382, () => 10));
+        game.Actors.Add(Boss(4, 500, () => 10, baseId: 80));
+        game.Tick();
+        Assert.True(tracker.IsPending(4));
+        game.DutyEvent("DutyWiped");
+        game.DutyEvent("DutyCompleted");
+        Assert.True(tracker.IsPending(2));
+        Assert.True(tracker.IsPending(3));
+    }
+
+    [Fact]
+    public async Task LabyrinthSuccessorDoesNotAwardGauntletBeforeObservingItsEnemies()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Duty = 151;
+        await room.Seed(tracker,
+            [Check(1, "boss") with { DutyId = 151, Enemies = [501], SuccessorEnemy = 601 }], synced: false);
+        game.ZoneIn();
+        game.Actors.Add(Boss(1, 601, () => 10, status: StatusFlags.InCombat));
+        game.Tick();
+        Assert.False(tracker.IsPending(1));
+        game.Actors.Insert(0, Boss(2, 501, () => 10));
+        game.Tick();
+        Assert.True(tracker.IsPending(1));
+    }
+
+    [Fact]
+    public async Task DancingMadEarlyEndingCannotCreditTheFinalBoss()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Duty = 1094;
+        await room.Seed(tracker,
+            [Check(1, "boss") with { DutyId = 1094, FinalBoss = true }]);
+        game.ZoneIn();
+        game.DutyEvent("DutyCompleted");
+        Assert.False(tracker.IsPending(1));
+        game.Actors.Add(Boss(1, 6052, () => 10, status: StatusFlags.InCombat));
+        game.Tick();
+        game.DutyEvent("DutyCompleted");
+        Assert.False(tracker.IsPending(1)); // no sync evidence
+        game.Log(11374);
+        game.DutyEvent("DutyCompleted");
+        Assert.True(tracker.IsPending(1));
+    }
+
+    [Fact]
+    public async Task BackfilledRunsCannotCreditRepeatedOrUnseenBossesFromWholeDutyCompletion()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Duty = 8;
+        await room.Seed(tracker,
+            [Check(1, "boss") with { DutyId = 8, Enemies = [101] },
+             Check(2, "boss") with { DutyId = 8, Enemies = [101, 101] },
+             Check(3, "boss") with { DutyId = 8, DutyClearProvesBoss = true },
+             Check(4, "boss") with { DutyId = 8, FinalBoss = true }]);
+        game.Queue = new(true, false, false, false);
+        game.ZoneIn();
+        var hp = 5u;
+        game.Actors.Add(Boss(1, 101, () => hp));
+        game.Tick();
+        hp = 0;
+        game.Tick();
+        game.DutyEvent("DutyCompleted");
+        Assert.False(tracker.IsPending(1));
+        Assert.False(tracker.IsPending(2));
+        Assert.False(tracker.IsPending(3));
+        Assert.True(tracker.IsPending(4));
+    }
+
+    private static ILogMessageEntity Player(string name, ushort world) =>
+        DalamudProxy.Create<ILogMessageEntity>((method, _) => method.Name switch
+        {
+            "get_IsPlayer" => true,
+            "get_Name" => new ReadOnlySeString(System.Text.Encoding.UTF8.GetBytes(name)),
+            "get_HomeWorldId" => world,
+            _ => throw new NotSupportedException(method.Name),
+        });
+
+    private static IBattleNpc Boss(uint entity, uint name, Func<ulong> hp, uint baseId = 0,
+        StatusFlags status = StatusFlags.None) => DalamudProxy.Create<IBattleNpc>((method, _) => method.Name switch
+        {
+            "get_EntityId" => entity, "get_NameId" => name, "get_CurrentHp" => (uint)hp(),
+            "get_IsTargetable" => true, "get_BaseId" => baseId, "get_StatusFlags" => status,
+            _ => throw new NotSupportedException(method.Name),
+        });
+}

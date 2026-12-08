@@ -16,6 +16,8 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace ArchipelagoXIVNewChar;
 
+internal readonly record struct DutyQueueSettings(bool Backfilled, bool Unrestricted, bool LevelSync, bool Explorer);
+
 internal sealed unsafe class GameplayChecks : IDisposable
 {
     // Stable prototype check IDs in ffxiv_new_char/catalog.py.
@@ -44,6 +46,8 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private readonly IPlayerState player;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
+    private readonly Func<uint, bool>? readAttunement;
+    private readonly Func<uint, DutyQueueSettings?> readQueue;
     private readonly Hook<FateRewardHandler>? fateHook;
     private readonly Dictionary<(uint Territory, ushort Fate), (int Start, long Tick)> fateRewards = new();
     private bool? dutySynced;
@@ -70,7 +74,8 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private delegate void FateRewardHandler(FateManager* manager, FateRewardPacket* packet);
 
     public GameplayChecks(Plugin plugin, IClientState client, IDutyState duty,
-        IChatGui chat, IObjectTable objects, IPlayerState player, IGameInteropProvider interop, IPluginLog log)
+        IChatGui chat, IObjectTable objects, IPlayerState player, IGameInteropProvider interop, IPluginLog log,
+        Func<uint, bool>? attunement = null, Func<uint, DutyQueueSettings?>? dutyQueue = null)
     {
         this.plugin = plugin;
         this.client = client;
@@ -79,6 +84,8 @@ internal sealed unsafe class GameplayChecks : IDisposable
         this.player = player;
         this.chat = chat;
         this.log = log;
+        readAttunement = attunement;
+        readQueue = dutyQueue ?? ReadQueue;
 
         var address = FateManager.Addresses.HandleFateRewardPacket.Value;
         if (address != 0)
@@ -169,10 +176,6 @@ internal sealed unsafe class GameplayChecks : IDisposable
                 ReportBoss(gauntlet);
 
             // Madison flees. The targetable key is spawned as a result of the second clear.
-            if (dutyId == Sastasha && actor is IBattleNpc
-                    { NameId: CaptainMadisonNameId, IsTargetable: true, CurrentHp: > 0 })
-                madisonEngaged = true;
-
             if (madisonEngaged && actor.IsTargetable &&
                 activeBosses.FirstOrDefault(check => check.BossResultObject != 0 &&
                     check.BossResultObject == actor.BaseId) is { } result)
@@ -201,8 +204,14 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private void ObserveAttunements()
     {
         var character = plugin.Character;
-        var state = UIState.Instance();
-        if (character == 0 || !client.IsLoggedIn || state == null)
+        if (character == 0 || !client.IsLoggedIn)
+        {
+            attunementCharacter = 0;
+            return;
+        }
+
+        var state = readAttunement == null ? UIState.Instance() : null;
+        if (state == null && readAttunement == null)
         {
             attunementCharacter = 0;
             return;
@@ -227,7 +236,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
             activeAttunements = mapped.Concat(legacy).ToArray();
             foreach (var (_, aetheryte, _) in activeAttunements)
             {
-                if (state->IsAetheryteUnlocked(aetheryte))
+                if (readAttunement?.Invoke(aetheryte) ?? state->IsAetheryteUnlocked(aetheryte))
                     unlockedAetherytes.Add(aetheryte);
             }
             return;
@@ -235,13 +244,16 @@ internal sealed unsafe class GameplayChecks : IDisposable
 
         foreach (var (territory, aetheryte, check) in activeAttunements)
         {
-            if (client.TerritoryType == territory && state->IsAetheryteUnlocked(aetheryte) &&
+            if (client.TerritoryType == territory &&
+                (readAttunement?.Invoke(aetheryte) ?? state->IsAetheryteUnlocked(aetheryte)) &&
                 unlockedAetherytes.Add(aetheryte))
                 Report(check, "attunement");
         }
     }
 
-    private void OnZoneInit(ZoneInitEventArgs args)
+    private void OnZoneInit(ZoneInitEventArgs args) => EnterZone(args.ContentFinderCondition.RowId);
+
+    internal void EnterZone(uint dutyId)
     {
         fateRewards.Clear();
         dutySynced = null;
@@ -250,21 +262,27 @@ internal sealed unsafe class GameplayChecks : IDisposable
         observedEncounters.Clear();
         joinedInProgress = true;
         canProveWholeDungeon = false;
-        var dutyId = args.ContentFinderCondition.RowId;
         if (dutyId == 0)
             return;
 
+        if (readQueue(dutyId) is { } queue)
+        {
+            joinedInProgress = queue.Backfilled;
+            canProveWholeDungeon = !joinedInProgress && plugin.Tracker.CanReport(plugin.Character);
+            syncedUnrestricted = queue.Unrestricted && queue.LevelSync;
+            dutySynced = !queue.Explorer && (!queue.Unrestricted || queue.LevelSync);
+        }
+    }
+
+    private static DutyQueueSettings? ReadQueue(uint dutyId)
+    {
         // Snapshot the matched queue's settings, not the editable Duty Finder settings.
         var finder = ContentsFinder.Instance();
-        if (finder != null && finder->QueueInfo.PoppedQueueEntry.Id == dutyId)
-        {
-            ref var queue = ref finder->QueueInfo;
-            joinedInProgress = queue.PoppedContentIsInProgress;
-            canProveWholeDungeon = !joinedInProgress && plugin.Tracker.CanReport(plugin.Character);
-            syncedUnrestricted = queue.PoppedContentIsUnrestrictedParty && queue.PoppedContentIsLevelSync;
-            dutySynced = !queue.PoppedContentIsExplorerMode &&
-                (!queue.PoppedContentIsUnrestrictedParty || queue.PoppedContentIsLevelSync);
-        }
+        if (finder == null || finder->QueueInfo.PoppedQueueEntry.Id != dutyId)
+            return null;
+        ref var queue = ref finder->QueueInfo;
+        return new DutyQueueSettings(queue.PoppedContentIsInProgress, queue.PoppedContentIsUnrestrictedParty,
+            queue.PoppedContentIsLevelSync, queue.PoppedContentIsExplorerMode);
     }
 
     private void OnDutyStarted(IDutyStateEventArgs args)

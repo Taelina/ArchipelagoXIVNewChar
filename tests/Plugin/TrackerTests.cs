@@ -12,6 +12,88 @@ namespace ArchipelagoXIVNewChar;
 public sealed class TrackerTests
 {
     [Theory]
+    [InlineData(0, "Player", "MRD", "localhost:38281", "Log in")]
+    [InlineData(42, " ", "MRD", "localhost:38281", "Log in")]
+    [InlineData(42, "Player", "", "localhost:38281", "Log in")]
+    [InlineData(42, "Player", "MRD", "https://example.com", "Enter a server address")]
+    [InlineData(42, "Player", "MRD", "ws://user@example.com", "Enter a server address")]
+    public void ValidatesConnectionInputs(int character, string slot, string job, string address, string message)
+    {
+        using var tracker = new Tracker(new Configuration());
+        tracker.Connect(address, slot, "", (ulong)character, job);
+        tracker.Update((ulong)character);
+        Assert.False(tracker.Active);
+        Assert.StartsWith(message, tracker.Status);
+        Assert.Equal(0, tracker.StartingCap);
+        Assert.Equal("Waiting for slot data", tracker.Blocker(new Check(1, "", "quest", "", 1, "MRD", [], [])));
+    }
+
+    [Theory]
+    [InlineData(2, 42, "MRD", false, "supported FFXIV prototype schema")]
+    [InlineData(1, 42, "ARC", false, "your character started as ARC")]
+    [InlineData(1, 43, "MRD", false, "bound to another FFXIV character")]
+    [InlineData(1, 42, "MRD", true, "catalog differs")]
+    public async Task RefusesIncompatibleOrWrongCharacterSlots(int schema, int character, string job, bool invalidCatalog,
+        string message)
+    {
+        DalamudFixture.SetConfigSaving();
+        var config = new Configuration();
+        config.Characters.Add("""["test","0","1"]""", 42);
+        using var tracker = new Tracker(config);
+        await using var room = new RoomServer();
+        await room.Seed(tracker, [], schema: schema, character: (ulong)character, firstClass: job,
+            missing: invalidCatalog ? [8] : []);
+        Assert.False(tracker.Active);
+        Assert.Contains(message, tracker.Status);
+    }
+
+    [Fact]
+    public async Task ShowsServerRejectionAndKeepsUnacknowledgedChecksAcrossReconnect()
+    {
+        DalamudFixture.SetConfigSaving();
+        var config = new Configuration();
+        using var tracker = new Tracker(config);
+        var check = new Check(1, "Opening", "quest", "Limsa Lominsa", 1, "MRD", [], []);
+        var chained = check with { Id = 2, Checks = [1], AnyChecks = [3], JobTracks = ["CUL", "MRD"] };
+        var alternative = check with { Id = 3, Name = "Alternative" };
+        await using (var room = new RoomServer())
+        {
+            await room.Seed(tracker, [check, chained, alternative]);
+            Assert.Equal("Needs Opening", tracker.Blocker(chained));
+            tracker.Report(check, 42);
+            Assert.Equal("Needs one of the preceding checks", tracker.Blocker(chained));
+            tracker.Report(alternative, 42);
+            Assert.Null(tracker.Blocker(chained));
+            tracker.Disconnect();
+        }
+        await using (var room = new RoomServer())
+        {
+            await room.Seed(tracker, [check, chained, alternative]);
+            Assert.True(tracker.IsPending(1));
+            Assert.True(tracker.IsPending(3));
+            var replay = await room.Receive(tracker, "LocationChecks");
+            Assert.Equal(new long[] { 1, 3 },
+                replay.GetProperty("locations").EnumerateArray().Select(id => id.GetInt64()).Order());
+            tracker.Update(43);
+            Assert.Contains("character bound", tracker.Status);
+            await room.Send("""[{"cmd":"ConnectionRefused","errors":["InvalidPassword"]}]""");
+            await room.Pump(tracker, () => !tracker.Active);
+            Assert.Contains("Login refused (InvalidPassword)", tracker.Status);
+        }
+    }
+
+    [Fact]
+    public async Task ExposesMalformedPacketsAsErrorsAndDropsTheConnection()
+    {
+        using var tracker = new Tracker(new Configuration());
+        await using var room = new RoomServer();
+        await room.Connect(tracker);
+        await room.Send("""[{"seed_name":"test"}]""");
+        await room.Pump(tracker, () => !tracker.Active);
+        Assert.StartsWith("Archipelago data error", tracker.Status);
+    }
+
+    [Theory]
     [InlineData("SCH", "ACN", true)]
     [InlineData("SMN", "ACN", false)]
     [InlineData("SGE", "SGE", true)]
@@ -55,6 +137,7 @@ public sealed class TrackerTests
         });
         await app.StartAsync(token);
 
+        DalamudFixture.SetConfigSaving();
         var configuration = new Configuration();
         using var tracker = new Tracker(configuration);
         try

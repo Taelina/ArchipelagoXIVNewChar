@@ -11,7 +11,8 @@ using Dalamud.Plugin.Services;
 
 namespace ArchipelagoXIVNewChar.Windows;
 
-internal sealed class TrapMemeOverlay(ITextureProvider textures, IToastGui toast, IPluginLog log) : IDisposable
+internal sealed class TrapMemeOverlay(ITextureProvider textures, IToastGui toast, IPluginLog log,
+    HttpMessageHandler? handler = null) : IDisposable
 {
     // See the README for the original posts. Archipelago slot data never supplies URLs.
     private static readonly string[] MemeUrls =
@@ -26,7 +27,7 @@ internal sealed class TrapMemeOverlay(ITextureProvider textures, IToastGui toast
     private const int MaxImageBytes = 1024 * 1024;
     private static readonly TimeSpan DisplayTime = TimeSpan.FromSeconds(4);
     private readonly Lock overlayState = new();
-    private readonly HttpClient http = new(new HttpClientHandler
+    private readonly HttpClient http = new(handler ?? new HttpClientHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,

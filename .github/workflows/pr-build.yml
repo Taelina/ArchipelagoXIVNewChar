@@ -29,13 +29,20 @@ jobs:
       with:
         python-version: '3.13'
 
-    - name: Test plugin logic and Archipelago transport
-      run: dotnet test tests/Plugin/Plugin.Tests.csproj -c Release
-
     - name: Download Dalamud
       run: |
         Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
         Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+    - name: Test the plugin and require 80% line coverage
+      run: .\scripts\Test-PluginCoverage.ps1 -ResultsDirectory "$env:RUNNER_TEMP\plugin-coverage"
+
+    - name: Store the plugin coverage report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: plugin-coverage
+        path: ${{ runner.temp }}/plugin-coverage/**/*.cobertura.xml
 
     - name: Prepare and validate release assets
       id: package

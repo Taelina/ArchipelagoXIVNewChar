@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using Dalamud.Game;
@@ -40,6 +41,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly TrapMemeOverlay trapMemes;
     private readonly Dictionary<string, Quest[]> quests = new();
     private readonly Dictionary<uint, (string Code, uint Parent)> jobs;
+    private readonly Func<int> readLevel;
+    private readonly Func<string> readZone;
+    private readonly Func<uint, bool> questCompleted;
+    private readonly Func<uint, bool> dutyUnlocked;
     private DateTime nextScan;
     private DateTime nextTrap;
     private int previewTrapRequested;
@@ -70,44 +75,56 @@ public sealed class Plugin : IDalamudPlugin
             return parent is { Length: > 0 } && Tracker.HasJobTrack(parent) ? parent : track;
         }
     }
-    internal int Level => PlayerState.IsLoaded && PlayerState.ClassJob.IsValid
-        ? PlayerState.GetClassJobLevel(PlayerState.ClassJob.Value)
-        : 0;
+    internal int Level => PlayerState.IsLoaded ? readLevel() : 0;
     internal bool CanPreviewTrap => !trapMemes.IsBusy && Volatile.Read(ref previewTrapRequested) == 0;
     internal void PreviewTrap() => Interlocked.Exchange(ref previewTrapRequested, 1);
 
-    internal string Zone
+    internal string Zone => readZone();
+
+    private static string ReadZone()
     {
-        get
+        if (Duty.ContentFinderCondition is { RowId: > 0 } duty &&
+            Data.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English).TryGetRow(duty.RowId, out var content))
+            return content.Name.ToString();
+        if (!Data.GetExcelSheet<TerritoryType>(ClientLanguage.English)
+                .TryGetRow(ClientState.TerritoryType, out var territory))
+            return "";
+        var name = territory.PlaceName.ValueNullable?.Name.ToString() ?? "";
+        if (name.StartsWith("Limsa Lominsa", StringComparison.Ordinal))
+            return "Limsa Lominsa";
+        if (name.StartsWith("Ul'dah", StringComparison.Ordinal))
+            return "Ul'dah";
+        return name switch
         {
-            if (Duty.ContentFinderCondition is { RowId: > 0 } duty &&
-                Data.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English).TryGetRow(duty.RowId, out var content))
-                return content.Name.ToString();
-            if (!Data.GetExcelSheet<TerritoryType>(ClientLanguage.English)
-                    .TryGetRow(ClientState.TerritoryType, out var territory))
-                return "";
-            var name = territory.PlaceName.ValueNullable?.Name.ToString() ?? "";
-            if (name.StartsWith("Limsa Lominsa", StringComparison.Ordinal))
-                return "Limsa Lominsa";
-            if (name.StartsWith("Ul'dah", StringComparison.Ordinal))
-                return "Ul'dah";
-            return name switch
-            {
-                "New Gridania" or "Old Gridania" => "Gridania",
-                "Foundation" or "The Pillars" => "Ishgard",
-                _ => name,
-            };
-        }
+            "New Gridania" or "Old Gridania" => "Gridania",
+            "Foundation" or "The Pillars" => "Ishgard",
+            _ => name,
+        };
     }
 
-    public Plugin()
+    public Plugin() : this(Data.GetExcelSheet<ClassJob>(ClientLanguage.English).ToDictionary(
+        row => row.RowId, row => (row.Abbreviation.ToString(), row.ClassJobParent.RowId)),
+        () => PlayerState.ClassJob.IsValid ? PlayerState.GetClassJobLevel(PlayerState.ClassJob.Value) : 0,
+        ReadZone, IsQuestCompleted, IsDutyUnlocked)
     {
-        jobs = Data.GetExcelSheet<ClassJob>(ClientLanguage.English).ToDictionary(
-            row => row.RowId, row => (row.Abbreviation.ToString(), row.ClassJobParent.RowId));
+    }
+
+    internal Plugin(Dictionary<uint, (string Code, uint Parent)> jobs, Func<int> readLevel, Func<string> readZone,
+        Func<uint, bool> questCompleted, Func<uint, bool> dutyUnlocked,
+        Func<uint, bool>? attunement = null,
+        Func<uint, DutyQueueSettings?>? dutyQueue = null,
+        HttpMessageHandler? trapHandler = null)
+    {
+        this.jobs = jobs;
+        this.readLevel = readLevel;
+        this.readZone = readZone;
+        this.questCompleted = questCompleted;
+        this.dutyUnlocked = dutyUnlocked;
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? LoadLegacyConfiguration();
         Tracker = new Tracker(Configuration);
-        trapMemes = new TrapMemeOverlay(Textures, Toast, Log);
-        gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log);
+        trapMemes = new TrapMemeOverlay(Textures, Toast, Log, trapHandler);
+        gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log,
+            attunement, dutyQueue);
         main = new MainWindow(this);
         windows.AddWindow(main);
         Commands.AddHandler(Command, new CommandInfo((_, _) => main.Toggle())
@@ -185,8 +202,8 @@ public sealed class Plugin : IDalamudPlugin
 
             if (check.QuestId != 0)
             {
-                if (IsQuestCompleted(check.QuestId) ||
-                    check.QuestAliases?.Any(IsQuestCompleted) == true)
+                if (questCompleted(check.QuestId) ||
+                    check.QuestAliases?.Any(questCompleted) == true)
                     Tracker.Report(check, Character);
                 continue;
             }
@@ -206,8 +223,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             if (!Tracker.IsChecked(check.Id) && !Tracker.IsPending(check.Id) &&
                 Tracker.Blocker(check) == null &&
-                Data.GetExcelSheet<InstanceContent>().TryGetRow(check.GameInstance, out var instance) &&
-                Unlocks.IsInstanceContentUnlocked(instance))
+                dutyUnlocked(check.GameInstance))
                 Tracker.Report(check, Character);
         }
 
@@ -235,6 +251,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private static bool IsQuestCompleted(uint id) =>
         Data.GetExcelSheet<Quest>().TryGetRow(id, out var quest) && Unlocks.IsQuestCompleted(quest);
+
+    private static bool IsDutyUnlocked(uint id) =>
+        Data.GetExcelSheet<InstanceContent>().TryGetRow(id, out var instance) &&
+        Unlocks.IsInstanceContentUnlocked(instance);
 
     internal string? ReportBlocker(Check check)
     {

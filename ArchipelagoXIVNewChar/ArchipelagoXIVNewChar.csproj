@@ -10,4 +10,7 @@
     <RepoUrl>https://github.com/Taelina/ArchipelagoXIVNewChar</RepoUrl>
     <Tags>archipelago;randomizer</Tags>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Plugin.Tests" />
+  </ItemGroup>
 </Project>
