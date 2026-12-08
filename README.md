@@ -1,15 +1,41 @@
 # ArchipelagoXIVNewChar
 
-An Archipelago world and Dalamud client for fresh FFXIV characters. [PLAN.md](PLAN.md) describes the full ARR design.
+An Archipelago randomizer for a fresh Final Fantasy XIV character, with goals from A Realm Reborn through Dawntrail. The Dalamud plugin tracks your unlocks and sends completed checks to your multiworld.
 
-The [release guide](docs/RELEASING.md) covers the Dalamud installer ZIP, custom repository manifest, and matching APWorld.
+## Install the Dalamud plugin
 
-## Play a seed
+1. Launch FFXIV through XIVLauncher with Dalamud enabled. In game, type `/xlsettings`.
+2. Open **Experimental**, find **Custom Plugin Repositories**, and paste this URL into an empty row.
 
-1. Run `python build_apworld.py` and install `dist/ffxiv_new_char.apworld` in Archipelago 0.6.9 or later.
-2. Copy [prototype.yaml](prototype.yaml) to the generator's Players folder. Set `goal` to one of the values below and generate a room. A seed can fail validation if it puts a key before its native prerequisites.
-3. Build the plugin with `dotnet build ArchipelagoXIVNewChar.slnx` using the .NET 10 SDK and Dalamud API 15. Load `ArchipelagoXIVNewChar/bin/x64/Debug/ArchipelagoXIVNewChar.dll` as a Dalamud dev plugin.
-4. Log in to a new character created with the YAML's `starting_class`, open `/apxiv`, and connect. The first successful login binds the slot to that character.
+   ```text
+   https://raw.githubusercontent.com/Taelina/ArchipelagoXIVNewChar/master/ArchipelagoXIVNewCharRep.json
+   ```
+
+3. Click **+**, enable the new entry, and click **Save and Close**.
+4. Open `/xlplugins`, search for **ArchipelagoXIVNewChar** under **Available Plugins**, and click **Install**. If the plugin does not appear, close and reopen the installer and check that the repository entry is enabled.
+5. Type `/apxiv` to open the tracker. If you have the old **FFXIV New Character Randomizer** (`SamplePlugin`) installed, disable it before enabling this version. The plugin imports legacy settings on first launch when its own configuration does not exist.
+
+[XIVLauncher setup](https://goatcorp.github.io/) · [Dalamud plugin installer help](https://goatcorp.github.io/faq/dalamud_troubleshooting.html#q-how-do-i-installenable-plugins) · [GitHub releases](https://github.com/Taelina/ArchipelagoXIVNewChar/releases)
+
+## Generate and host a seed
+
+The person generating the multiworld needs to install the APWorld. Players joining an existing room can skip to **Connect in game**.
+
+1. Use Archipelago 0.6.9 or later. Download `ffxiv_new_char.apworld` from the same release as the plugin, then select **Install APWorld** in the Archipelago Launcher and choose the downloaded file.
+2. Copy `prototype.yaml` into Archipelago's `Players` folder. Choose a unique player `name`, set `starting_class`, and pick a `goal` from the table below. The game name in the YAML is `FFXIV New Character`.
+3. Use **Generate** in the Archipelago Launcher. Host the resulting seed ZIP through Archipelago or start a local server. Give the player their slot name, server address with port, and room password if one is set.
+
+[Download the matching release](https://github.com/Taelina/ArchipelagoXIVNewChar/releases/latest) · [YAML template](prototype.yaml) · [Archipelago setup guide](https://archipelago.gg/tutorial/Archipelago/setup_en)
+
+## Connect in game
+
+1. Create a fresh FFXIV character with the starting class in your slot's YAML and log in.
+2. Open `/apxiv`, enter the server address (for example `archipelago.gg:38281`), your exact slot name, and the password if required. Click **Connect**. The first successful connection binds the slot to that character.
+3. Use the tracker to see which checks are available and which are waiting for an unlock. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
+
+For source builds and release packaging, see the [release guide](docs/RELEASING.md). The [project plan](PLAN.md) covers the original ARR design.
+
+## Goals
 
 | YAML goal | Randomized route | Victory check |
 | --- | --- | --- |
