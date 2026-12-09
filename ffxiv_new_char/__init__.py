@@ -597,7 +597,7 @@ class FFXIVWorld(World):
         return self.random.choice(tuple(TRAPS))
 
     def fill_hook(self, progitempool, usefulitempool, filleritempool, fill_locations):
-        if self.options.goal < ArrGoal.option_pre_shadowbringers:
+        if self.options.goal < ArrGoal.option_stormblood:
             return
         local_locations = [location for location in fill_locations if location.player == self.player]
         local_items = [item for item in progitempool if item.player == self.player]
