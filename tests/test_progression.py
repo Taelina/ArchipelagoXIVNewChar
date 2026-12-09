@@ -614,6 +614,47 @@ class ProgressionTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaisesRegex(OptionError, "starting_class arcanist"):
                 self.setup_world(goal="ultima_weapon", starting_class="arcanist", **options)
 
+    def test_arr_story_and_duties_can_progress_on_a_second_combat_track(self):
+        for goal in ("ultima_weapon", "pre_heavensward"):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, include_jobs=("MRD", "ACN", "CUL"))
+                self.world.create_items()
+                state = CollectionState(self.multiworld)
+                for item in self.multiworld.itempool:
+                    if item.name not in (CAP, JOB_ITEMS["ACN"]):
+                        state.collect(item)
+                state.collect(self.world.create_item(CAP))  # Keep Marauder at the Armoury unlock level.
+                self.assertTrue(self.world.locations[self.world.armory].can_reach(state))
+                self.assertFalse(self.world.locations[DUTY_ACCESS].can_reach(state))
+                for _ in range(self.world.cap_items_required("ACN", 50)):
+                    state.collect(self.world.create_item(JOB_ITEMS["ACN"]))
+                self.assertTrue(self.world.locations[DUTY_ACCESS].can_reach(state))
+                self.assertTrue(self.world.locations[GOAL].can_reach(state))
+                self.assertTrue(self.world.locations[self.world.goal].can_reach(state))
+                checks = self.world.fill_slot_data()["checks"]
+                self.assertTrue(all(set(check["job_tracks"]) == {"MRD", "ACN"}
+                                    for check in checks if check["kind"] == "fate"))
+                warrior = next(check for check in checks if check.get("quest_id") == 66585)
+                self.assertEqual(warrior["active_jobs"], ["WAR"])
+                self.assertFalse(self.world.locations[warrior["id"]].can_reach(state))
+                if goal == "pre_heavensward":
+                    relic = next(check for check in checks if check.get("quest_id") == 66655)
+                    titan = next(check for check in checks if check.get("duty_id") == 60 and check["kind"] == "boss")
+                    self.assertIn(titan["id"], relic["checks"])
+                    self.assertFalse(self.world.locations[relic["id"]].can_reach(state))
+
+    def test_limited_jobs_can_share_fates_and_eligible_duties(self):
+        self.setup_world(goal="pre_evercold", blue_mage=True, beastmaster=True, ultimate_duties=True,
+                         crafting_checks=0, gathering_checks=0, fishing_checks=0, fates=1)
+        checks = self.world.checks
+        msq = next(check for check in checks if check.get("quest_id") == THRALL_QUEST)
+        ultimate = next(check for check in checks if check["kind"] == "boss" and check["duty_id"] == 1094)
+        for check in (msq, ultimate):
+            self.assertTrue({"BLU", "BST"}.isdisjoint(check["job_tracks"]))
+        for check in (next(check for check in checks if check["kind"] == "fate"),
+                      next(check for check in checks if check["id"] == GOAL)):
+            self.assertTrue({"BLU", "BST"}.issubset(check["job_tracks"]))
+
     def test_optional_presets_respect_goal_cutoffs_and_do_not_change_victory(self):
         for goal, expected, victory in (
             ("ultima_weapon", LEVELING_DUNGEONS, ULTIMA_GOAL),

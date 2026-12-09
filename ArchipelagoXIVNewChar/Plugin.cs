@@ -285,7 +285,8 @@ public sealed class Plugin : IDalamudPlugin
         var job = Job;
         var track = ActiveJobTrack;
         var level = Level;
-        var overCap = Configuration.ValidateLevel && level > Tracker.JobCap(track);
+        var cap = Tracker.JobCap(track);
+        var overCap = Configuration.ValidateLevel && level > cap;
 
         foreach (var check in seed.Checks)
         {
@@ -300,7 +301,8 @@ public sealed class Plugin : IDalamudPlugin
                 Tracker.Blocker(check) != null)
                 continue;
             // Quest credit uses persistent completion and seed gates, even after changing jobs.
-            if (check.Kind != "quest" && (overCap || check.Level > level || !check.MatchesJob(job, track)))
+            if (check.Kind != "quest" && (overCap || check.Level > level || check.Level > cap ||
+                                          !check.MatchesJob(job, track)))
                 continue;
             if (seed.Regions?.TryGetValue(check.Zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
                 continue;
@@ -319,6 +321,8 @@ public sealed class Plugin : IDalamudPlugin
         if (Level < check.Level)
             return $"Requires level {check.Level}.";
         var cap = Tracker.JobCap(ActiveJobTrack);
+        if (cap < check.Level)
+            return $"Needs {Tracker.JobFamilyLabel(ActiveJobTrack)} cap {check.Level}.";
         if (Configuration.ValidateLevel && Level > cap)
             return $"Current level exceeds the cap of {cap}.";
         var wrongLocation = check.Kind == "boss" && check.GameDuty != 0

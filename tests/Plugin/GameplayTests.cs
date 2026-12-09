@@ -32,6 +32,57 @@ public sealed class GameplayTests
     }
 
     [Fact]
+    public async Task AlternateCombatJobReportsSharedChecksUsingItsOwnCapAndDutySync()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        var quest = Check(1, "quest") with { QuestId = 300, JobTracks = ["MRD", "GLA"], Level = 15 };
+        var fate = Check(2, "fate") with { JobTracks = ["MRD", "GLA"], Level = 15 };
+        var access = Check(3, "duty_access", checks: [1]) with { DutyId = 4, JobTracks = ["MRD", "GLA"], Level = 15 };
+        var boss = Check(4, "boss", checks: [3]) with { DutyId = 4, FinalBoss = true, JobTracks = ["MRD", "GLA"], Level = 15 };
+        var warrior = Check(5, "quest") with { QuestId = 301, ActiveJobs = ["WAR"] };
+        game.Job = 6;
+        game.Level = 20;
+        game.Quests.Add(300);
+        game.DutyUnlocks.Add(4);
+        game.Config.ValidateLevel = false;
+        await room.Seed(tracker, [quest, fate, access, boss, warrior],
+            allowedJobs: ["MRD", "WAR", "GLA", "PLD", "CUL"], jobCapItems: new() { ["GLA"] = 50 });
+        Assert.Equal("GLA", game.Plugin.ActiveJobTrack);
+        Assert.Equal("Requires WAR.", game.Plugin.ReportBlocker(warrior));
+        Assert.Equal("Needs GLA / PLD cap 15.", game.Plugin.ReportBlocker(fate));
+        game.Fate(22, 100);
+        game.Scan();
+        Assert.False(tracker.IsPending(1));
+        Assert.False(tracker.IsPending(2));
+
+        await room.Items(50, 50, 50);
+        await room.Pump(tracker, () => tracker.JobCap("PLD") == 15);
+        game.Scan();
+        Assert.True(tracker.IsPending(1));
+        Assert.True(tracker.IsPending(3));
+        game.Config.ValidateLevel = true;
+        game.Fate(22, 200);
+        Assert.False(tracker.IsPending(2));
+        game.Config.ValidateLevel = false;
+        game.Job = 3;
+        game.Fate(22, 300);
+        Assert.False(tracker.IsPending(2));
+        game.Job = 6;
+        game.Fate(22, 400);
+        Assert.True(tracker.IsPending(2));
+
+        game.Duty = 4;
+        game.ZoneIn();
+        game.DutyEvent("DutyCompleted");
+        Assert.False(tracker.IsPending(4));
+        game.Synced = true;
+        game.DutyEvent("DutyCompleted");
+        Assert.True(tracker.IsPending(4));
+    }
+
+    [Fact]
     public async Task PersistentUnlocksWaitForSeedGatesAndCreditQuestAliases()
     {
         using var game = new PluginHarness();

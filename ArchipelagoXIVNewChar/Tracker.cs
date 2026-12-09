@@ -18,7 +18,9 @@ internal sealed record Check(long Id, string Name, string Kind, string Zone, int
 
     public string JobLabel => ActiveJobs is { Length: > 0 } jobs ? string.Join(" / ", jobs) : Job;
     public bool MatchesJob(string activeJob, string track) =>
-        ActiveJobs is { Length: > 0 } jobs ? jobs.Contains(activeJob) : Job == track;
+        ActiveJobs is { Length: > 0 } jobs ? jobs.Contains(activeJob)
+        : JobTracks is { Length: > 0 } tracks ? tracks.Contains(track)
+        : Job == track;
 
     // Schema 1 rooms created before game data was shipped in slot data.
     public uint CraftResult => ItemId != 0 ? ItemId : Id == 0xFF1407 ? 4847u : 0;
@@ -130,7 +132,9 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     }
 
     public string JobLabel(Check check) =>
-        check.ActiveJobs is { Length: > 0 } ? check.JobLabel : JobFamilyLabel(check.Job);
+        check.ActiveJobs is { Length: > 0 } ? check.JobLabel
+        : check.JobTracks is { Length: > 1 } ? "an eligible combat job"
+        : JobFamilyLabel(check.Job);
 
     public int JobCap(string job)
     {

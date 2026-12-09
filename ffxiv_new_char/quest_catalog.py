@@ -179,7 +179,9 @@ def add_quests(checks, story, company, fishing, route, opening_only=False, blue_
             check["guild_region"] = GUILDS[track]
         for instance in q["instances"]:
             if (access := duty_access.get(instance)) is not None:
-                access["checks"].extend(previous)
+                # Job quests such as A Relic Reborn use duties that unlock independently.
+                if not q.get("track") and not q.get("jobs"):
+                    access["checks"].extend(previous)
                 check["checks"].append(final_boss[access["duty_id"]])
         check["checks"] = list(dict.fromkeys(check["checks"]))
     if opening_only:

@@ -94,6 +94,8 @@ FFXIV New Character:
 
 This seed starts as Arcanist, keeps Scholar and Miner, and leaves Summoner out. The starting class must have an eligible upgrade in your selection. Incompatible combinations produce a generation error.
 
+MSQ, FATE, and duty checks can use any enabled combat job with the required unlocks and cap. Class, job, and role quests keep their own job requirements. Limited jobs can earn FATE and eligible duty credit under the game's job restrictions. The local level-validation override waives the upper cap check. Your active job still needs the cap required by the check, and seeds with synced duties still require a synced clear. Generate a new seed to enable shared combat checks in your room. [Blue Mage job guide](https://na.finalfantasyxiv.com/jobguide/bluemage/) · [Beastmaster job guide](https://na.finalfantasyxiv.com/jobguide/beastmaster)
+
 ## ARR overworld
 
 The full ARR goals include all 17 field zones and the 25 base-game main Aetherytes. The pre-Heavensward goal adds the Gold Saucer and Wolves' Den Pier Aetherytes and the three original housing ward entrance quests. Housing districts have Aethernet shards. The attunement checks cover main teleport crystals. The short prototype applies the same quota to its smaller set of field zones.

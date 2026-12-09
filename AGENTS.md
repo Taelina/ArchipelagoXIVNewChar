@@ -27,6 +27,7 @@ Build an Archipelago randomizer for a fresh FFXIV character. The Dalamud plugin 
 
 - At completion, validate the active job, level, region, and duty as applicable. Warn about locked content and cap violations. Permit the player to waive the upper level-cap check locally. The seed's synced-duty requirement still applies.
 - Credit only personal crafting, gathering, and FATE completions. Repeatable activities require a connected completion. Quests completed early or offline can be reconciled after their gates open. Native Duty Finder unlock checks use the game's persistent unlock flag.
+- MSQ, FATEs, and duties can use any eligible unlocked combat job with enough cap. Respect native limited-job restrictions and keep class, job, and role quests on their own job tracks.
 - Treat missing evidence of level sync as ineligible on synced-only seeds. Replay confirmed transport submissions safely after reconnect. Preserve compatibility with previously shipped check and item IDs.
 - Use local PvP Team chat for items sent and received by the bound slot. Show self-sends once as “X got their Y.” Put errors, gameplay warnings, and connection diagnostics in the Dalamud log.
 - List currently doable checks across unlocked areas and duties in the client. Load room progress on connection and use TLS by default for bare remote server addresses.

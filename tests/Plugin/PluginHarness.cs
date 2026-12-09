@@ -90,7 +90,8 @@ internal sealed class PluginHarness : IDisposable
         }));
         DalamudFixture.SetService("Objects", Service<IObjectTable>((name, _) => name == "GetEnumerator"
             ? Actors.GetEnumerator() : throw new NotSupportedException(name)));
-        Plugin = new Plugin(new() { [1] = ("MRD", 1), [2] = ("WAR", 1), [3] = ("CUL", 3), [4] = ("BLU", 4) },
+        Plugin = new Plugin(new() { [1] = ("MRD", 1), [2] = ("WAR", 1), [3] = ("CUL", 3), [4] = ("BLU", 4),
+                [5] = ("GLA", 5), [6] = ("PLD", 5) },
             () => Level, () => Zone, Quests.Contains, DutyUnlocks.Contains, Attunements.Contains, _ => Queue, trapHandler);
     }
 
@@ -213,7 +214,8 @@ internal sealed class RoomServer : IAsyncDisposable
 
     public async Task Seed(Tracker tracker, Check[] checks, bool synced = true, long[]? received = null,
         int schema = 1, ulong character = 42, string firstClass = "MRD", long[]? missing = null,
-        bool viaRoomPage = false, bool advertisePlayers = false, string[]? allowedJobs = null)
+        bool viaRoomPage = false, bool advertisePlayers = false, string[]? allowedJobs = null,
+        Dictionary<string, long>? jobCapItems = null)
     {
         await Connect(tracker, character, firstClass, viaRoomPage: viaRoomPage);
         var json = JsonSerializer.Serialize(new
@@ -237,7 +239,8 @@ internal sealed class RoomServer : IAsyncDisposable
                     [10] = "Marauder cap", [11] = "Culinarian cap", [20] = "Zone key",
                     [30] = "Meme trap", [0xFF1404] = "Sailor's Token",
                 },
-                cap_item = 10, craft_job_item = 11, regions = new Dictionary<string, long> { ["Gridania"] = 20 },
+                cap_item = 10, craft_job_item = 11, job_cap_items = jobCapItems,
+                regions = new Dictionary<string, long> { ["Gridania"] = 20 },
                 trap_messages = new Dictionary<long, string> { [30] = "Meme" },
             },
         }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });

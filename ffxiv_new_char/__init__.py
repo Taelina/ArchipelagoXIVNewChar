@@ -13,9 +13,9 @@ from .dawntrail import (DT_BASE_OPTIONALS, DT_DUTIES, DT_JOB_START, DT_JOB_UNLOC
                          DT_OPTIONAL_DUNGEONS, DT_OPTIONAL_DUTIES, DT_OPTIONAL_RAIDS, DT_OPTIONAL_TRIALS,
                          DT_PATCH_STORY_DUTIES, DT_SOURCES, DT_STORY_DUTIES, THRALL_QUEST)
 from .endwalker import (
-    COLIBRI_QUEST, EW_BASE_OPTIONALS, EW_DUTIES, EW_JOB_START, EW_JOB_UNLOCK_QUEST, EW_OPTIONAL_DUNGEONS,
+    COLIBRI_QUEST, EW_BASE_OPTIONALS, EW_CRITERION_DUTIES, EW_DUTIES, EW_JOB_START, EW_JOB_UNLOCK_QUEST, EW_OPTIONAL_DUNGEONS,
     EW_OPTIONAL_DUTIES, EW_OPTIONAL_RAIDS, EW_OPTIONAL_TRIALS, EW_PATCH_STORY_DUTIES, EW_SOURCES,
-    EW_STORY_DUTIES, ZENOS_QUEST,
+    EW_STORY_DUTIES, EW_VARIANT_DUTIES, ZENOS_QUEST,
 )
 
 from .heavensward import (
@@ -43,6 +43,11 @@ STANDALONE_JOB_START = HW_JOB_START | SB_JOB_START | SHB_JOB_START | EW_JOB_STAR
 STANDALONE_JOB_QUESTS = HW_JOB_UNLOCK_QUEST | SB_JOB_UNLOCK_QUEST | SHB_JOB_UNLOCK_QUEST | EW_JOB_UNLOCK_QUEST | DT_JOB_UNLOCK_QUEST | {"BST": 71026}
 STANDALONE_JOB_ITEM_GATES = STANDALONE_JOB_QUESTS | {"BLU": BLUE_MAGE_AVAILABLE_QUEST, "BST": 70058}
 PRODUCTION_JOBS = CRAFTING_JOBS | GATHERING_JOBS | {"FSH"}
+LIMITED_JOBS = {"BLU", "BST"}
+LIMITED_JOB_RESTRICTED_DUTIES = EW_VARIANT_DUTIES | EW_CRITERION_DUTIES.keys() | {
+    *(duty + 1 for duty in EW_CRITERION_DUTIES), 1066, 1084,
+    *(duty.id for duty in SB_DUTIES + SHB_DUTIES + EW_DUTIES + DT_DUTIES if duty.title.endswith(" (Ultimate)")),
+}
 JOB_PRESETS = {
     "tank_only": frozenset(("PLD", "WAR", "DRK", "GNB")),
     "healer_only": frozenset(("WHM", "SCH", "AST", "SGE")),
@@ -477,6 +482,15 @@ class FFXIVWorld(World):
             for job in check.get("job_tracks", (check["job"],)):
                 self.job_caps[job] = max(self.job_caps.get(job, 0), check["level"])
         self.job_items = {job: ITEMS[JOB_ITEMS[job]] for job in self.job_caps}
+        combat_jobs = sorted(self.job_caps.keys() - PRODUCTION_JOBS)
+        regular_jobs = [job for job in combat_jobs if job not in LIMITED_JOBS]
+        for check in self.checks:
+            if check["kind"] == "quest" and "active_jobs" not in check:
+                check["job_tracks"] = regular_jobs
+            elif check["kind"] in ("fate", "boss", "duty_access"):
+                check["job_tracks"] = (
+                    regular_jobs if check.get("duty_id") in LIMITED_JOB_RESTRICTED_DUTIES else combat_jobs
+                )
         entrances = {check["duty_id"]: check["zone"] for check in self.checks
                      if check["kind"] == "duty_access"}
         sources = {check["zone"]: check["source_region"] for check in self.checks if check.get("source_region")}
