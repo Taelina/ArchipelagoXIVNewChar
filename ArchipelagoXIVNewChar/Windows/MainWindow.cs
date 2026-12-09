@@ -90,9 +90,8 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
         if (job.Length != 0)
         {
             var cap = tracker.JobCap(track);
-            var status = cap == 0 ? "Locked in this seed" : $"Cap {cap}";
-            var upgrade = job == track ? "" : $" · {track} track";
-            ImGui.TextUnformatted($"{job} level {plugin.Level}{upgrade} · {status}");
+            var status = cap == 0 ? "Locked in this seed" : $"{tracker.JobFamilyLabel(track)} cap {cap}";
+            ImGui.TextUnformatted($"{job} level {plugin.Level} · {status}");
         }
         if (ImGui.CollapsingHeader("Received items"))
         {
@@ -119,7 +118,7 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
             if (checkFilter.Length > 0 &&
                 !name.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
                 !check.Zone.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
-                !check.JobLabel.Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
+                !tracker.JobLabel(check).Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
             var pending = tracker.IsPending(check.Id);
             var blocker = done || pending ? null : tracker.Blocker(check);

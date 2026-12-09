@@ -12,6 +12,31 @@ namespace ArchipelagoXIVNewChar;
 public sealed class TrackerTests
 {
     [Theory]
+    [InlineData("PLD", "GLA", "GLA / PLD")]
+    [InlineData("MNK", "PGL", "PGL / MNK")]
+    [InlineData("WAR", "MRD", "MRD / WAR")]
+    [InlineData("DRG", "LNC", "LNC / DRG")]
+    [InlineData("BRD", "ARC", "ARC / BRD")]
+    [InlineData("WHM", "CNJ", "CNJ / WHM")]
+    [InlineData("BLM", "THM", "THM / BLM")]
+    [InlineData("SMN", "ACN", "ACN / SMN / SCH")]
+    [InlineData("SCH", "ACN", "ACN / SMN / SCH")]
+    [InlineData("NIN", "ROG", "ROG / NIN")]
+    [InlineData("VPR", "VPR", "VPR")]
+    public void NamesAndMatchesEverySharedJobTrackEvenForLegacySlots(string job, string track, string label)
+    {
+        using var tracker = new Tracker(new Configuration());
+        var check = new Check(1, "Duty", "boss", "Duty", 30, track, [], []);
+        Assert.Equal(track, tracker.JobTrack(job));
+        Assert.Equal(label, tracker.JobFamilyLabel(job));
+        Assert.Equal(label, tracker.JobLabel(check));
+        Assert.True(check.MatchesJob(job, tracker.JobTrack(job)));
+        var jobQuest = check with { ActiveJobs = [job] };
+        Assert.Equal(job, tracker.JobLabel(jobQuest));
+        Assert.False(jobQuest.MatchesJob("OTHER", track));
+    }
+
+    [Theory]
     [InlineData(0, "Player", "MRD", "localhost:38281", "Log in")]
     [InlineData(42, " ", "MRD", "localhost:38281", "Log in")]
     [InlineData(42, "Player", "", "localhost:38281", "Log in")]

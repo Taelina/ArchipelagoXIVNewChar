@@ -6,7 +6,7 @@ from Options import Choice, DefaultOnToggle, NamedRange, OptionError, OptionSet,
 from worlds.AutoWorld import World
 
 from .catalog import (
-    ALL_DUTIES, BASE_DUTIES, BASE_ID, CUL, DUNGEONS, FILLER, ITEMS, NATIVE_REQUIREMENTS,
+    ALL_DUTIES, BASE_DUTIES, BASE_ID, DUNGEONS, FILLER, ITEMS, NATIVE_REQUIREMENTS,
     GOAL, HADES_GOAL, QUEEN_GOAL, JOB_ITEMS, SHINRYU_GOAL, THORDAN_GOAL, TRAPS, ULTIMA_GOAL, VISHAP_GOAL, catalog,
 )
 from .dawntrail import (DT_BASE_OPTIONALS, DT_DUTIES, DT_JOB_START, DT_JOB_UNLOCK_QUEST,
@@ -25,7 +25,7 @@ from .heavensward import (
 from .overworld import MAX_FATES, fate_checks
 from .optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES, OPTIONAL_DUTY_NAMES, OPTIONAL_PRESETS
 from .production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS, production_checks
-from .quest_catalog import GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id
+from .quest_catalog import CRAFTING_JOBS, GATHERING_JOBS, GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id
 from .shadowbringers import (
     LUNAR_IFRIT_QUEST, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_JOB_START, SHB_JOB_UNLOCK_QUEST,
     SHB_OPTIONAL_DUNGEONS, SHB_OPTIONAL_DUTIES, SHB_OPTIONAL_RAIDS, SHB_OPTIONAL_TRIALS,
@@ -116,6 +116,16 @@ class CraftingGatheringProgression(Toggle):
     display_name = "Crafting and Gathering Progression"
 
 
+class Crafting(DefaultOnToggle):
+    """Include crafting classes, their quests, and crafted item checks."""
+    display_name = "Include Crafting"
+
+
+class Gathering(DefaultOnToggle):
+    """Include Miner and Botanist, their quests, and gathering item checks."""
+    display_name = "Include Gathering"
+
+
 class Fishing(DefaultOnToggle):
     """Include Fisher, its quests, and fishing item checks."""
     display_name = "Include Fishing"
@@ -135,7 +145,7 @@ class ProductionCheckCount(NamedRange):
     """Total randomly selected checks. Use all to include every target at the selected goal cutoff."""
     range_start = 0
     range_end = 10_000
-    special_range_names = {"all": -1}
+    special_range_names = {"all": -1, "off": 0, "false": 0}
 
 
 class CraftingChecks(ProductionCheckCount):
@@ -164,11 +174,11 @@ class GatheringTargetUnlocks(Toggle):
 
 
 class TrapPercentage(Range):
-    """Percent of slots left after unlock items that contain cosmetic traps."""
-    display_name = "Trap Percentage"
+    """Legacy YAML setting. All slots left after unlock items now contain cosmetic traps."""
+    display_name = "Trap Percentage (Legacy)"
     range_start = 0
     range_end = 100
-    default = 10
+    default = 100
 
 
 class OptionalDutyPreset(Choice):
@@ -205,6 +215,8 @@ class FFXIVOptions(PerGameCommonOptions):
     extra_dungeons: ExtraDungeons
     goal: ArrGoal
     grand_company: GrandCompany
+    crafting: Crafting
+    gathering: Gathering
     fishing: Fishing
     blue_mage: BlueMage
     beastmaster: Beastmaster
@@ -356,9 +368,14 @@ class FFXIVWorld(World):
                          HADES_GOAL, quest_check_id(LUNAR_IFRIT_QUEST),
                          quest_check_id(ZENOS_QUEST), quest_check_id(COLIBRI_QUEST),
                          QUEEN_GOAL, quest_check_id(THRALL_QUEST))[story - 1]
+        disabled_jobs = set()
+        if not self.options.crafting.value:
+            disabled_jobs.update(CRAFTING_JOBS)
+        if not self.options.gathering.value:
+            disabled_jobs.update(GATHERING_JOBS)
         add_quests(self.checks, story, self.options.grand_company.value, bool(self.options.fishing.value),
                    self.route, opening_only=prototype, blue_mage=bool(self.options.blue_mage.value),
-                   beastmaster=bool(self.options.beastmaster.value))
+                   beastmaster=bool(self.options.beastmaster.value), disabled_jobs=disabled_jobs)
         if prototype:
             self.checks.extend(fate_checks(BASE_ID, fate_count, self.route.job,
                                            {check["zone"] for check in self.checks}))
@@ -366,8 +383,9 @@ class FFXIVWorld(World):
         if self.route.capital != GUILDS["CUL"]:
             salt["checks"].append(self.envoy)
         self.production_permits = set()
-        if not prototype:
+        if not prototype or not self.options.crafting.value or self.options.crafting_checks.value == 0:
             self.checks.remove(salt)
+        if not prototype:
             self.add_production_checks(salt, story)
         self.job_caps = {}
         for check in self.checks:
@@ -431,10 +449,12 @@ class FFXIVWorld(World):
 
     def add_production_checks(self, salt, story):
         counts = {
-            "craft": self.options.crafting_checks.value,
-            "gather": self.options.gathering_checks.value,
-            "fish": self.options.fishing_checks.value,
+            "craft": self.options.crafting_checks.value if self.options.crafting.value else 0,
+            "gather": self.options.gathering_checks.value if self.options.gathering.value else 0,
+            "fish": self.options.fishing_checks.value if self.options.fishing.value else 0,
         }
+        if not any(counts.values()):
+            return
         candidates = [salt, *production_checks(BASE_ID, self.armory, self.envoy, self.route.capital,
                                               bool(self.options.fishing.value), post_arr=story >= 2,
                                               heavensward=story >= 3, post_hw=story >= 4,
@@ -546,8 +566,7 @@ class FFXIVWorld(World):
         if len(unlocks) > len(self.checks):
             raise ValueError("FFXIV progression: more unlocks than available checks")
         spare = len(self.checks) - len(unlocks)
-        trap_count = spare * self.options.trap_percentage.value // 100
-        pool = unlocks + self.random.choices(tuple(TRAPS), k=trap_count) + [FILLER] * (spare - trap_count)
+        pool = unlocks + self.random.choices(tuple(TRAPS), k=spare)
         self.multiworld.itempool.extend(self.create_item(name) for name in pool)
 
     def create_item(self, name):
@@ -559,7 +578,7 @@ class FFXIVWorld(World):
         return FFXIVItem(name, classification, ITEMS[name], self.player)
 
     def get_filler_item_name(self):
-        return FILLER
+        return self.random.choice(tuple(TRAPS))
 
     def fill_hook(self, progitempool, usefulitempool, filleritempool, fill_locations):
         if self.options.goal < ArrGoal.option_pre_shadowbringers:
@@ -576,7 +595,7 @@ class FFXIVWorld(World):
         progitempool[:] = [next(ordered) if item.player == self.player else item for item in progitempool]
 
     def fill_slot_data(self):
-        active_items = {FILLER, *self.region_keys, *self.duty_unlocks, *self.production_permits, *TRAPS,
+        active_items = {*self.region_keys, *self.duty_unlocks, *self.production_permits, *TRAPS,
                         *(JOB_ITEMS[job] for job in self.job_caps)}
         return {
             "schema": 1,
@@ -597,7 +616,7 @@ class FFXIVWorld(World):
             "starting_class": self.route.job,
             "starting_regions": sorted(self.route.open_regions),
             "cap_item": self.job_items[self.route.job],
-            "craft_job_item": ITEMS[CUL],
+            "craft_job_item": self.job_items.get("CUL", 0),
         }
 
     @classmethod

@@ -26,7 +26,7 @@ from worlds.ffxiv_new_char.heavensward import (
 from worlds.ffxiv_new_char.overworld import ATTUNEMENTS, FATE_ZONES, PATCH_ATTUNEMENTS
 from worlds.ffxiv_new_char.optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES
 from worlds.ffxiv_new_char.production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS
-from worlds.ffxiv_new_char.quest_catalog import START_ROUTES, quest_check_id
+from worlds.ffxiv_new_char.quest_catalog import CRAFTING_JOBS, GATHERING_JOBS, JOB_BASE, JOB_TRACKS, START_ROUTES, quest_check_id
 from worlds.ffxiv_new_char.shadowbringers import (
     LUNAR_IFRIT_QUEST, SHB_AETHERYTES, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_FIELD_ZONES,
     SHB_JOB_UNLOCK_QUEST, SHB_STORY_DUTIES,
@@ -45,7 +45,8 @@ class ProgressionTests(unittest.TestCase):
                     fishing=True, starting_class="marauder", production_progression=False,
                     duty_preset="none", include_duties=(), exclude_duties=(), crafting_checks="all",
                     gathering_checks="all", fishing_checks="all", recipe_level_unlocks=False,
-                    gathering_target_unlocks=False, trap_percentage=0, blue_mage=False, beastmaster=False):
+                    gathering_target_unlocks=False, trap_percentage=0, blue_mage=False, beastmaster=False,
+                    crafting=True, gathering=True):
         self.multiworld = MultiWorld(1)
         self.multiworld.game[1] = FFXIVWorld.game
         self.multiworld.player_name = {1: "Marauder"}
@@ -68,6 +69,7 @@ class ProgressionTests(unittest.TestCase):
         options.include_optional_duties[1] = options.include_optional_duties[1].from_any(include_duties)
         options.exclude_optional_duties[1] = options.exclude_optional_duties[1].from_any(exclude_duties)
         for key, value in (
+            ("crafting", crafting), ("gathering", gathering),
             ("crafting_checks", crafting_checks), ("gathering_checks", gathering_checks),
             ("fishing_checks", fishing_checks), ("recipe_level_unlocks", recipe_level_unlocks),
             ("gathering_target_unlocks", gathering_target_unlocks), ("trap_percentage", trap_percentage),
@@ -449,6 +451,62 @@ class ProgressionTests(unittest.TestCase):
         self.setup_world(goal="ultima_weapon", crafting_checks=0, gathering_checks=0, fishing_checks=0)
         self.assertTrue(PRODUCTION_KINDS.isdisjoint(check["kind"] for check in self.world.checks))
 
+    def test_production_toggles_remove_only_the_disabled_jobs_and_checks(self):
+        for goal in ("ultima_weapon", "pre_evercold"):
+            for kind, jobs, options in (
+                ("craft", CRAFTING_JOBS, {"crafting": False}),
+                ("gather", GATHERING_JOBS, {"gathering": False}),
+                ("fish", {"FSH"}, {"fishing": False}),
+            ):
+                with self.subTest(goal=goal, kind=kind):
+                    self.setup_world(goal=goal, crafting_checks=12, gathering_checks=8, fishing_checks=4,
+                                     recipe_level_unlocks=True, gathering_target_unlocks=True, **options)
+                    self.world.create_items()
+                    checks = self.world.fill_slot_data()["checks"]
+                    self.assertEqual({check["kind"] for check in checks} & PRODUCTION_KINDS,
+                                     PRODUCTION_KINDS - {kind})
+                    self.assertTrue(jobs.isdisjoint(self.world.job_caps))
+                    self.assertTrue(jobs.isdisjoint(self.world.fill_slot_data()["job_cap_items"]))
+                    self.assertFalse(any(jobs.intersection(check.get("active_jobs", [check["job"]]))
+                                         for check in checks))
+                    state = self.multiworld.get_all_state()
+                    self.assertTrue(all(location.can_reach(state) for location in self.world.locations.values()))
+        self.setup_world(goal="prototype", crafting_checks=False)
+        self.assertNotIn(BASE_ID + 7, self.world.locations)
+        self.setup_world(goal="prototype", crafting=False)
+        self.assertNotIn(BASE_ID + 7, self.world.locations)
+
+    def test_spare_slots_and_archipelago_padding_always_use_traps(self):
+        for goal in ("prototype", "ultima_weapon"):
+            with self.subTest(goal=goal):
+                self.setup_world(goal=goal, trap_percentage=0, crafting=False, gathering=False, fishing=False)
+                self.world.create_items()
+                pool = self.multiworld.itempool
+                self.assertEqual(len(pool), len(self.world.locations))
+                self.assertTrue(any(item.trap for item in pool))
+                self.assertTrue(all(item.advancement or item.trap for item in pool))
+                self.assertTrue(self.world.create_filler().trap)
+                self.assertNotIn(ITEMS[FILLER], self.world.fill_slot_data()["items"])
+                self.assertEqual(self.world.create_item(FILLER).code, BASE_ID + 4)
+
+    def test_all_arr_class_upgrades_share_their_original_cap_item_ids(self):
+        self.setup_world(goal="ultima_weapon")
+        seed = self.world.fill_slot_data()
+        for track, jobs in {
+            "GLA": ("PLD",), "PGL": ("MNK",), "MRD": ("WAR",), "LNC": ("DRG",), "ARC": ("BRD",),
+            "CNJ": ("WHM",), "THM": ("BLM",), "ACN": ("SMN", "SCH"), "ROG": ("NIN",),
+        }.items():
+            with self.subTest(track=track):
+                for job in jobs:
+                    self.assertEqual(seed["job_aliases"][job], track)
+                    self.assertNotIn(job, seed["job_cap_items"])
+                    self.assertTrue(any(check.get("active_jobs") == [job] and check["job"] == track
+                                        for check in seed["checks"]))
+                label = " / ".join((track, *jobs)) + " +5 Levels"
+                code = BASE_ID if track == "MRD" else JOB_BASE + JOB_TRACKS.index(track)
+                self.assertEqual(seed["items"][code], label)
+                self.assertEqual(self.world.create_item(label).code, code)
+
     def test_sampled_production_permits_gate_targets_and_leave_room_for_traps(self):
         self.setup_world(goal="pre_heavensward", crafting_checks=20, gathering_checks=15, fishing_checks=5,
                          recipe_level_unlocks=True, gathering_target_unlocks=True,
@@ -478,7 +536,7 @@ class ProgressionTests(unittest.TestCase):
         self.assertCountEqual([item.name for item in pool if item.name in permit_catalog], expected)
         self.assertEqual(len(pool), len(locations))
         traps = [item for item in pool if item.trap]
-        self.assertEqual(len(traps), (len(pool) - sum(item.advancement for item in pool)) * 35 // 100)
+        self.assertEqual(len(traps), len(pool) - sum(item.advancement for item in pool))
         self.assertTrue(all(item.name in TRAPS for item in traps))
         self.assertEqual({ITEMS[name] for name in TRAPS}, self.world.fill_slot_data()["trap_messages"].keys())
 
@@ -741,9 +799,9 @@ class ProgressionTests(unittest.TestCase):
         self.assertFalse(location.can_reach(state))
         state.collect(self.world.create_item("Ul'dah"))
         self.assertFalse(location.can_reach(state))
-        state.collect(self.world.create_item("GLA +5 Levels"))
+        state.collect(self.world.create_item(JOB_ITEMS["GLA"]))
         self.assertFalse(location.can_reach(state))
-        state.collect(self.world.create_item("GLA +5 Levels"))
+        state.collect(self.world.create_item(JOB_ITEMS["GLA"]))
         self.assertTrue(location.can_reach(state))
 
 

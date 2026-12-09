@@ -4,6 +4,8 @@ FFXIV New Character:
   starting_class: marauder
   fates_per_zone: 3
   synced_duties: false
+  crafting: true
+  gathering: true
   fishing: true
   blue_mage: false
   beastmaster: false
@@ -13,7 +15,6 @@ FFXIV New Character:
   fishing_checks: 6
   recipe_level_unlocks: false
   gathering_target_unlocks: false
-  trap_percentage: 10
   optional_duty_preset: none
   include_optional_duties: []
   exclude_optional_duties: []

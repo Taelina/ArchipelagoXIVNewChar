@@ -46,6 +46,12 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
 internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null) : IDisposable
 {
     private const string Game = "FFXIV New Character";
+    // Older slots only supplied the aliases present in their quest catalog.
+    private static readonly Dictionary<string, string> BaseClassByUpgrade = new()
+    {
+        ["PLD"] = "GLA", ["MNK"] = "PGL", ["WAR"] = "MRD", ["DRG"] = "LNC", ["BRD"] = "ARC",
+        ["WHM"] = "CNJ", ["BLM"] = "THM", ["SMN"] = "ACN", ["SCH"] = "ACN", ["NIN"] = "ROG",
+    };
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -54,6 +60,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private ArchipelagoConnection? connection;
     private readonly List<long> received = new();
     private readonly Dictionary<long, int> itemCounts = new();
+    private readonly Dictionary<string, string> jobFamilyLabels = new();
     private readonly HashSet<long> checkedLocations = new();
     private readonly HashSet<long> sentChecks = new();
     private HashSet<long> pending = new();
@@ -79,10 +86,26 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     public int StartingCap => JobCap(StartingClass);
 
     public string JobTrack(string job) => Seed?.JobAliases?.GetValueOrDefault(job)
-        ?? (job == "WAR" && !HasJobTrack(job) ? "MRD" : job);
+        ?? (HasJobTrack(job) ? job : BaseClassByUpgrade.GetValueOrDefault(job, job));
 
     public bool HasJobTrack(string job) => Seed is { } seed && (job == seed.StartingClass ||
         seed.JobCapRules?.ContainsKey(job) == true || seed.JobCapItems?.ContainsKey(job) == true);
+
+    public string JobFamilyLabel(string job)
+    {
+        var track = JobTrack(job);
+        if (jobFamilyLabels.TryGetValue(track, out var label))
+            return label;
+
+        var upgrades = BaseClassByUpgrade.Keys.Concat(Seed?.JobAliases?.Keys ?? Enumerable.Empty<string>())
+            .Distinct().Where(alias => alias != track && JobTrack(alias) == track);
+        label = string.Join(" / ", upgrades.Prepend(track));
+        jobFamilyLabels[track] = label;
+        return label;
+    }
+
+    public string JobLabel(Check check) =>
+        check.ActiveJobs is { Length: > 0 } ? check.JobLabel : JobFamilyLabel(check.Job);
 
     public int JobCap(string job)
     {
@@ -151,6 +174,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         roomSlotKey = null;
         trapCursor = 0;
         Seed = null;
+        jobFamilyLabels.Clear();
         itemNames = new();
         locationNames = new();
         checksById = new();
@@ -327,6 +351,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 if (!configuration.PendingChecks.TryGetValue(key, out pending!))
                     configuration.PendingChecks[key] = pending = new HashSet<long>();
                 Seed = seed;
+                jobFamilyLabels.Clear();
                 checksById = seed.Checks.ToDictionary(check => check.Id);
                 roomSlotKey = key;
                 trapCursor = configuration.TrapCursors.GetValueOrDefault(key);
@@ -431,7 +456,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
             ? tracks.Any(track => JobCap(track) >= check.Level)
             : JobCap(check.Job) >= check.Level;
         if (!hasCap)
-            return $"Needs {check.JobLabel} cap {check.Level}";
+            return $"Needs {JobLabel(check)} cap {check.Level}";
         return null;
     }
 

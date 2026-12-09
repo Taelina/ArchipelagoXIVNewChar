@@ -77,6 +77,8 @@ Each class opens its starting capital and first questing zone and starts with a 
 | `lancer`, `archer`, `conjurer` | Gridania and Central Shroud |
 | `gladiator`, `pugilist`, `thaumaturge` | Ul'dah and Central Thanalan |
 
+ARR classes and their upgrades share one cap. The Archipelago items and in-game tracker show the full family, such as `ACN / SMN / SCH +5 Levels` and `ROG / NIN +5 Levels`. If your YAML names individual cap items in starting inventory or plando, use the new names.
+
 ## ARR overworld
 
 The full ARR goals include all 17 field zones and the 25 base-game main Aetherytes. The pre-Heavensward goal adds the Gold Saucer and Wolves' Den Pier Aetherytes and the three original housing ward entrance quests. Housing districts have Aethernet shards. The attunement checks cover main teleport crystals. The short prototype applies the same quota to its smaller set of field zones.
@@ -159,6 +161,8 @@ The catalog covers the eight crafting classes' recipes and the materials on mini
 ```yaml
 FFXIV New Character:
   goal: pre_heavensward
+  crafting: true
+  gathering: true
   fishing: true
   crafting_checks: 24
   gathering_checks: 16
@@ -166,16 +170,15 @@ FFXIV New Character:
   crafting_gathering_progression: false
   recipe_level_unlocks: false
   gathering_target_unlocks: false
-  trap_percentage: 10
 ```
 
-Each count is a seed-wide total. Archipelago samples distinct targets from the catalog at the selected goal cutoff. Use `0` to skip a category or `all` for every eligible target. Counts above the available total include all eligible targets. The short prototype retains its Table Salt check.
+Each count is a seed-wide total. Archipelago samples distinct targets from the catalog at the selected goal cutoff. Use `0` to skip the item checks in a category or `all` for every eligible target. Counts above the available total include all eligible targets. Table Salt is the short prototype's only crafting target.
 
-`fishing: false` removes Fisher, its quests, and fishing item checks. `crafting_gathering_progression` defaults to `false` and keeps advancement items out of crafting, mining, botany, and fishing item checks for all players in the multiworld. Set it to `true` to allow progression on those checks. Class quests follow the usual progression rules.
+The three switches are independent. Set `crafting: false` to remove crafting classes, their quests, and recipe checks. Set `gathering: false` to remove Miner and Botanist, their quests, and material checks. Set `fishing: false` to remove Fisher, its quests, and fishing and spearfishing checks. `crafting_gathering_progression` controls reward placement on enabled item checks. It defaults to `false`, which keeps advancement items out of those checks for all players in the multiworld. Class quests follow the usual progression rules.
 
 Enable `recipe_level_unlocks` for shared recipe permits in ten-level bands. Enable `gathering_target_unlocks` for one permit per selected mining or botany material, shared by its checks across zones. The permits gate Archipelago check credit alongside the usual job and zone rules. FFXIV recipes and nodes remain available for normal gameplay.
 
-`trap_percentage` turns a share of the slots left after unlocks into cosmetic traps. Each trap posts its joke in Archipelago chat and shows a randomly selected FFXIV meme for four seconds. Click **Test meme trap** in `/apxiv` to preview one locally at any time. If an image fails to load, the plugin shows a text toast. Use **Show trap images** to switch received traps to text toasts, or set `trap_percentage: 0` to disable traps when generating a seed.
+Every reward slot left after unlocks receives a cosmetic trap. Older YAMLs can still contain `trap_percentage`, which generation now ignores. Each trap posts its joke in the PvP Team chat log and shows a randomly selected FFXIV meme for four seconds. Click **Test meme trap** in `/apxiv` to preview one locally. Use **Show trap images** to switch received traps to text toasts. A failed image download also shows a text toast.
 
 The meme pool links to the original images shared on Imgflip and the FFXIV forums. [Minfilia Requiem](https://imgflip.com/i/71owl6) · [Why It Empty](https://forum.square-enix.com/ffxiv/showthread.php?p=5646409) · [Role Queue Times](https://forum.square-enix.com/ffxiv/threads/483526) · [Healer Mindset](https://forum.square-enix.com/ffxiv/showthread.php?p=4050112) · [FFXIV Trinity Roles](https://forum.square-enix.com/ffxiv/threads/497910)
 

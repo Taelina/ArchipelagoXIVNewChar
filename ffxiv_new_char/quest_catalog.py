@@ -67,24 +67,42 @@ COMPANY_BRANCHES = (
     frozenset((66217, 66220)),
     frozenset((66218, 66221)),
 )
-JOB_ALIASES = {row["job"]: row["track"] for row in QUESTS if "job" in row}
+CLASS_UPGRADES = {
+    "GLA": ("PLD",), "PGL": ("MNK",), "MRD": ("WAR",), "LNC": ("DRG",), "ARC": ("BRD",),
+    "CNJ": ("WHM",), "THM": ("BLM",), "ACN": ("SMN", "SCH"), "ROG": ("NIN",),
+}
+CRAFTING_JOBS = frozenset(("CRP", "BSM", "ARM", "GSM", "LTW", "WVR", "ALC", "CUL"))
+GATHERING_JOBS = frozenset(("MIN", "BTN"))
 # Append tracks instead of reordering them once IDs have shipped.
 JOB_TRACKS = ("ACN", "ALC", "ARC", "ARM", "BSM", "BTN", "CNJ", "CRP", "FSH",
               "GLA", "GSM", "LNC", "LTW", "MIN", "PGL", "ROG", "THM", "WVR", "DRK", "MCH", "AST",
               "SAM", "RDM", "BLU", "GNB", "DNC", "SGE", "RPR", "VPR", "PCT", "BST")
+JOB_ALIASES = {
+    **{job: job for job in (*JOB_TRACKS, "MRD", "CUL")},
+    **{job: base for base, jobs in CLASS_UPGRADES.items() for job in jobs},
+}
 
 
-def add_quests(checks, story, company, fishing, route, opening_only=False, blue_mage=False, beastmaster=False):
+def add_quests(checks, story, company, fishing, route, opening_only=False, blue_mage=False, beastmaster=False,
+               disabled_jobs=frozenset()):
+    if not fishing:
+        disabled_jobs = disabled_jobs | {"FSH"}
     excluded = set().union(*(branch for index, branch in enumerate(COMPANY_BRANCHES) if index != company))
     selected = []
     for q in QUESTS:
         track = q.get("track")
         variant = q.get("class_route")
+        jobs = q.get("jobs", ())
+        if track in disabled_jobs or (jobs and disabled_jobs.issuperset(jobs)):
+            continue
+        # Faculty finales marked fishing_required need all their preceding production lines.
+        if q.get("fishing_required") and (not fishing or disabled_jobs.intersection(jobs)):
+            continue
         if not beastmaster and (track == "BST" or q["id"] == 71026):
             continue
         if not blue_mage and (track == "BLU" or q["id"] == 68728):
             continue
-        if (q["id"] in excluded or q["story"] > story or not fishing and (track == "FSH" or q.get("fishing_required"))
+        if (q["id"] in excluded or q["story"] > story
                 or q.get("opening") and route.intro not in q["opening"]
                 or variant == "starter" and track != route.job or variant == "guild" and track == route.job):
             continue
@@ -134,9 +152,12 @@ def add_quests(checks, story, company, fishing, route, opening_only=False, blue_
         if q.get("track") == "BST" or quest_id == 71026:
             check["beastmaster"] = True
         if jobs := q.get("jobs"):
+            jobs = [job for job in jobs if job not in disabled_jobs]
             check["active_jobs"] = jobs
             check["job_tracks"] = list(dict.fromkeys(JOB_ALIASES.get(job, job) for job in jobs))
             check["job"] = check["job_tracks"][0]
+        elif job := q.get("job"):
+            check["active_jobs"] = [job]
         if q.get("aliases"):
             check["quest_aliases"] = q["aliases"]
         previous = list(dict.fromkeys(ids[p] for p in q["previous"] if p in ids))

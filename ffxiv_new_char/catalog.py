@@ -6,7 +6,7 @@ from .heavensward import HW_DUTIES, HW_SOURCES, THORDAN_DUTY, hw_overworld
 from .overworld import fate_checks, overworld_checks
 from .optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES, optional_duty_rows
 from .production import production_permit_items
-from .quest_catalog import JOB_BASE, JOB_TRACKS, START_ROUTES, quest_check_id
+from .quest_catalog import CLASS_UPGRADES, JOB_BASE, JOB_TRACKS, START_ROUTES, quest_check_id
 from .shadowbringers import HADES_DUTY, SHB_CLEAR_PROVES_EARLIER, SHB_DUTIES, SHB_SOURCES, shb_overworld
 from .stormblood import SB_CLEAR_PROVES_EARLIER, SB_DUTIES, SB_SOURCES, SHINRYU_DUTY, sb_overworld
 
@@ -121,7 +121,9 @@ ITEMS.update({name: BASE_ID + 0x100 + offset for offset, name, *_ in ALL_DUTIES 
 ITEMS.update({name: BASE_ID + offset for offset, name, *_ in optional_duty_rows(OPTIONAL_DUTIES)})
 ITEMS.update({duty.title: BASE_ID + duty.offset for duty in HW_DUTIES + SB_DUTIES + SHB_DUTIES + EW_DUTIES + DT_DUTIES})
 ITEMS.update({zone: BASE_ID + 0x300 + index for index, zone in enumerate(REGION_NAMES) if zone not in ITEMS})
-JOB_ITEMS = {"MRD": CAP, "CUL": CUL, **{job: f"{job} +5 Levels" for job in JOB_TRACKS}}
+JOB_ITEMS = {"MRD": CAP, "CUL": CUL, **{
+    job: f'{" / ".join((job, *CLASS_UPGRADES.get(job, ())))} +5 Levels' for job in JOB_TRACKS
+}}
 ITEMS.update({JOB_ITEMS[job]: JOB_BASE + index for index, job in enumerate(JOB_TRACKS)})
 ITEMS.update(production_permit_items(BASE_ID))
 ITEMS.update({name: BASE_ID + 0x9100 + index for index, name in enumerate(TRAPS)})

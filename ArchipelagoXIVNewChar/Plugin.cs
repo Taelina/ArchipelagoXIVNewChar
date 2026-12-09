@@ -234,7 +234,7 @@ public sealed class Plugin : IDalamudPlugin
         var cap = Tracker.JobCap(ActiveJobTrack);
         string? warning = job.Length == 0 ? null
             : cap == 0 ? $"{job} is locked in this seed."
-            : Level > cap ? $"Level {Level} exceeds your {ActiveJobTrack} cap of {cap}."
+            : Level > cap ? $"Level {Level} exceeds your {Tracker.JobFamilyLabel(ActiveJobTrack)} cap of {cap}."
             : null;
 
         var dutyId = Duty.ContentFinderCondition.RowId;
@@ -280,7 +280,7 @@ public sealed class Plugin : IDalamudPlugin
         if (!Tracker.CanReport(Character))
             return "Connect on the bound character to report checks.";
         if (!check.MatchesJob(Job, ActiveJobTrack))
-            return $"Requires {check.JobLabel}.";
+            return $"Requires {Tracker.JobLabel(check)}.";
         if (Level < check.Level)
             return $"Requires level {check.Level}.";
         var cap = Tracker.JobCap(ActiveJobTrack);
