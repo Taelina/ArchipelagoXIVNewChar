@@ -48,7 +48,10 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
 }
 
 internal sealed record RoomMember(int Team, int Slot, string Alias, string Name);
-internal sealed record RoomSlot(string Game, int Type);
+internal sealed record RoomSlot(string Game, int Type)
+{
+    public string? Name { get; init; }
+}
 internal sealed record RoomPlayerRow(string Name, string Game, int Team, int? Checked, int? Total, bool GoalReached);
 internal sealed record RoomCheckTotal(int Checked, int Total, bool GoalReached);
 
@@ -100,7 +103,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private readonly Dictionary<int, RoomCheckTotal> roomCheckTotals = new();
     private DateTime nextRoomProgressRequest;
     private readonly Dictionary<string, Dictionary<long, string>> otherItemNames = new();
-    private readonly Dictionary<string, List<(long Item, int Recipient)>> pendingSends = new();
+    private readonly Dictionary<string, List<(long Item, int Sender, int Recipient)>> pendingSends = new();
     private int connectedTeam;
     private int connectedSlot;
 
@@ -424,8 +427,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                             var names = game.Value.TryGetProperty("item_name_to_id", out var items)
                                 ? ReadNames(items) : new Dictionary<long, string>();
                             otherItemNames[game.Name] = names;
-                            foreach (var (item, recipient) in sends)
-                                AnnounceSend(recipient, names.GetValueOrDefault(item) ?? $"Item {item}");
+                            foreach (var (item, sender, recipient) in sends)
+                                AnnounceSend(sender, recipient, names.GetValueOrDefault(item) ?? $"Item {item}");
                         }
                     }
                 }
@@ -561,48 +564,55 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     {
         var member = roomMembers.FirstOrDefault(player => player.Team == connectedTeam && player.Slot == id);
         return member is { Alias.Length: > 0 } ? member.Alias
-            : member?.Name ?? (id == connectedSlot ? slot : $"Slot {id}");
+            : member?.Name ?? roomSlots.GetValueOrDefault(id)?.Name ?? (id == connectedSlot ? slot : $"Slot {id}");
     }
 
     private void AnnounceReceipt(long item, int sender)
     {
         var player = PlayerName(connectedSlot);
         var name = ItemName(item);
-        var levelCap = Seed is { } seed && (seed.CapItem == item ||
-            seed.JobCapItems?.ContainsValue(item) == true ||
-            seed.JobCapRules?.Values.Any(rule => rule.Item == item) == true);
         announceItem?.Invoke(new ItemChatMessage(player, sender == connectedSlot ? " got their " : " received ",
-            name, sender > 0 && sender != connectedSlot ? $" from {PlayerName(sender)}" : null, levelCap));
+            name, sender > 0 && sender != connectedSlot ? $" from {PlayerName(sender)}" : null, IsLevelCap(item, name)));
     }
+
+    private bool IsLevelCap(long id, string name) =>
+        name.EndsWith(" +5 Levels", StringComparison.Ordinal) ||
+        Seed is { } seed && (seed.CapItem == id || seed.JobCapItems?.ContainsValue(id) == true ||
+                            seed.JobCapRules?.Values.Any(rule => rule.Item == id) == true);
 
     private void HandleItemSend(JsonElement packet)
     {
         var item = packet.GetProperty("item");
         var recipient = packet.GetProperty("receiving").GetInt32();
         // ReceivedItems is authoritative for incoming items, including self-sends.
-        if (recipient == connectedSlot || item.GetProperty("player").GetInt32() != connectedSlot)
+        if (recipient == connectedSlot)
             return;
 
+        var sender = item.GetProperty("player").GetInt32();
         var id = item.GetProperty("item").GetInt64();
         var game = roomSlots.GetValueOrDefault(recipient)?.Game;
         if (game == Game)
-            AnnounceSend(recipient, ItemName(id));
+        {
+            var name = ItemName(id);
+            AnnounceSend(sender, recipient, name, IsLevelCap(id, name));
+        }
         else if (game == null)
-            AnnounceSend(recipient, $"Item {id}");
+            AnnounceSend(sender, recipient, $"Item {id}");
         else if (otherItemNames.TryGetValue(game, out var names))
-            AnnounceSend(recipient, names.GetValueOrDefault(id) ?? $"Item {id}");
+            AnnounceSend(sender, recipient, names.GetValueOrDefault(id) ?? $"Item {id}");
         else if (pendingSends.TryGetValue(game, out var sends))
-            sends.Add((id, recipient));
+            sends.Add((id, sender, recipient));
         else
         {
-            pendingSends[game] = [(id, recipient)];
+            pendingSends[game] = [(id, sender, recipient)];
             connection!.Send(new { cmd = "GetDataPackage", games = new[] { game } });
         }
     }
 
-    private void AnnounceSend(int recipient, string item) =>
-        announceItem?.Invoke(new ItemChatMessage(PlayerName(connectedSlot), " sent ", item,
-            $" to {PlayerName(recipient)}"));
+    private void AnnounceSend(int sender, int recipient, string item, bool isLevelCap = false) =>
+        announceItem?.Invoke(sender == recipient
+            ? new ItemChatMessage(PlayerName(sender), " got their ", item, IsLevelCap: isLevelCap)
+            : new ItemChatMessage(PlayerName(sender), " sent ", item, $" to {PlayerName(recipient)}", isLevelCap));
 
     private static string StatusKey(RoomMember member) => $"_read_client_status_{member.Team}_{member.Slot}";
 

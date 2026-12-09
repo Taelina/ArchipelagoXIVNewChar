@@ -104,7 +104,7 @@ try {
 - Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
 - Use the dark navy and teal /apxiv tracker with check icons and color-coded item messages.
 - Bare remote addresses use secure WebSockets by default. Hosted room links resolve the server and web tracker.
-- See items sent and received in the PvP Team chat log and diagnostics in /xllog.
+- See teammates' item sends and your receipts in local PvP Team chat. Diagnostics go to /xllog.
 - Toggle crafting, gathering, and fishing independently. Spare rewards are cosmetic traps.
 - Extreme, Savage, and Ultimate duties are separate YAML opt-ins and are off by default.
 - Choose a combat role preset or customize the job pool with class/job inclusion and exclusion lists.

@@ -12,33 +12,42 @@ namespace ArchipelagoXIVNewChar;
 public sealed class TrackerTests
 {
     [Fact]
-    public async Task AnnouncesBothDirectionsAndOnlyOneMessageForASelfSend()
+    public async Task AnnouncesTeamTransfersAndOnlyOneMessageForEachSelfSend()
     {
         using var game = new PluginHarness();
         await using var room = new RoomServer();
         var tracker = game.Plugin.Tracker;
         await room.Seed(tracker, [], advertisePlayers: true);
         await room.Send("""
-            [{"cmd":"PrintJSON","type":"ItemSend","receiving":1,"item":{"item":10,"player":1,"location":101}},
+            [{"cmd":"RoomUpdate","players":[{"team":0,"slot":1,"alias":"Marauder","name":"Player"},
+               {"team":0,"slot":2,"alias":"Miner","name":"Second"},{"team":0,"slot":4,"alias":"Vanitas","name":"Fourth"}]},
+             {"cmd":"DataPackage","data":{"games":{"FFXIV New Character":{"item_name_to_id":{"AST +5 Levels":54}}}}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":4,"item":{"item":54,"player":2,"location":106}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":1,"item":{"item":10,"player":1,"location":101}},
              {"cmd":"PrintJSON","type":"ItemSend","receiving":1,"item":{"item":30,"player":2,"location":102}},
              {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":50,"player":1,"location":103}},
-             {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":51,"player":3,"location":104}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":51,"player":4,"location":104}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":52,"player":2,"location":105}},
              {"cmd":"ReceivedItems","index":0,"items":[{"item":10,"player":1},{"item":30,"player":2}]}]
             """);
         await room.Receive(tracker, "GetDataPackage"); // Initial FFXIV catalog.
         var request = await room.Receive(tracker, "GetDataPackage");
         Assert.Equal("Other Game", request.GetProperty("games")[0].GetString());
         await room.Send("""
-            [{"cmd":"DataPackage","data":{"games":{"Other Game":{"item_name_to_id":{"Silver Key":50}}}}},
+            [{"cmd":"DataPackage","data":{"games":{"Other Game":{"item_name_to_id":{"Silver Key":50,"Bronze Key":51,"Blue Key":52}}}}},
              {"cmd":"ReceivedItems","index":0,"items":[{"item":10,"player":1},{"item":30,"player":2}]}]
             """);
-        await room.Pump(tracker, () => game.ChatLines.Count >= 3);
-        Assert.Equal(new[] { "Marauder got their Marauder cap", "Marauder received Meme trap from Miner",
-            "Marauder sent Silver Key to Miner" }, game.ChatLines.Select(line => line.Message.TextValue));
+        await room.Pump(tracker, () => game.ChatLines.Count >= 6);
+        Assert.Equal(new[] { "Miner sent AST +5 Levels to Vanitas",
+            "Marauder got their Marauder cap", "Marauder received Meme trap from Miner",
+            "Marauder sent Silver Key to Miner", "Vanitas sent Bronze Key to Miner", "Miner got their Blue Key" },
+            game.ChatLines.Select(line => line.Message.TextValue));
         Assert.All(game.ChatLines, line => Assert.Contains("◆ Archipelago", line.Name.TextValue));
         Assert.Contains(game.ChatLines[0].Message.Payloads,
             payload => payload is Dalamud.Game.Text.SeStringHandling.Payloads.UIForegroundPayload { ColorKey: 63 });
-        Assert.Contains(game.ChatLines[2].Message.Payloads,
+        Assert.Contains(game.ChatLines[1].Message.Payloads,
+            payload => payload is Dalamud.Game.Text.SeStringHandling.Payloads.UIForegroundPayload { ColorKey: 63 });
+        Assert.Contains(game.ChatLines[3].Message.Payloads,
             payload => payload is Dalamud.Game.Text.SeStringHandling.Payloads.UIForegroundPayload { ColorKey: 69 });
     }
 

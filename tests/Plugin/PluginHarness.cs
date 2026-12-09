@@ -232,6 +232,7 @@ internal sealed class RoomServer : IAsyncDisposable
             slot_info = advertisePlayers ? new Dictionary<int, RoomSlot>
             {
                 [1] = new("FFXIV New Character", 1), [2] = new("Other Game", 1), [3] = new("Group", 2),
+                [4] = new("FFXIV New Character", 1),
             } : null,
             slot_data = new
             {
