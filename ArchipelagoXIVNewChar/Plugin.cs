@@ -166,6 +166,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         gameplayChecks.Update();
         Tracker.Update(Character);
+        RoomTracker.Update(Tracker.TrackerLink ?? Configuration.TrackerUrl);
         if (!trapMemes.IsBusy)
         {
             previewTrapActive = Interlocked.Exchange(ref previewTrapRequested, 0) != 0;
@@ -273,6 +274,27 @@ public sealed class Plugin : IDalamudPlugin
     private static bool IsDutyUnlocked(uint id) =>
         Data.GetExcelSheet<InstanceContent>().TryGetRow(id, out var instance) &&
         Unlocks.IsInstanceContentUnlocked(instance);
+
+    internal IEnumerable<Check> DoableChecks()
+    {
+        if (Tracker.Seed is not { } seed || !Tracker.CanReport(Character))
+            yield break;
+
+        foreach (var check in seed.Checks)
+        {
+            var supported = check.Kind switch
+            {
+                "fate" => FateDetectionAvailable,
+                "boss" => !seed.SyncedDuties || gameplayChecks.HasDutySync,
+                "duty_access" => check.GameDuty != 0,
+                "quest" or "attunement" or "craft" or "gather" or "fish" => true,
+                _ => false,
+            };
+            if (supported && !Tracker.IsChecked(check.Id) && !Tracker.IsPending(check.Id) &&
+                Tracker.Blocker(check) == null && ReportBlocker(check) == null)
+                yield return check;
+        }
+    }
 
     internal string? ReportBlocker(Check check)
     {

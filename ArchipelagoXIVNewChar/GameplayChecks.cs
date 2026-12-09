@@ -70,6 +70,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private readonly HashSet<uint> unlockedAetherytes = new();
 
     public bool FateDetectionAvailable => fateHook != null;
+    public bool HasDutySync => dutySynced ?? player.IsLevelSynced;
 
     private delegate void FateRewardHandler(FateManager* manager, FateRewardPacket* packet);
 
@@ -394,8 +395,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
 
     private void ReportBoss(Check check)
     {
-        var synced = dutySynced ?? player.IsLevelSynced;
-        if (plugin.Tracker.Seed is { } seed && (!seed.SyncedDuties || synced))
+        if (plugin.Tracker.Seed is { } seed && (!seed.SyncedDuties || HasDutySync))
             Report(check.Id, "boss");
     }
 

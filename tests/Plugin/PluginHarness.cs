@@ -166,6 +166,8 @@ internal sealed class PluginHarness : IDisposable
 
 internal sealed class RoomServer : IAsyncDisposable
 {
+    public const string RoomId = "abcdefghijklmnopqrstuv";
+    public const string TrackerId = "ABCDEFGHIJKLMNOPQRSTUV";
     private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
     private readonly TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<WebSocket> peer = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -177,7 +179,19 @@ internal sealed class RoomServer : IAsyncDisposable
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
         app = builder.Build();
         app.UseWebSockets();
-        app.Run(async context =>
+        app.MapGet($"/ap/api/room_status/{RoomId}", (HttpContext context) => Results.Json(new
+        {
+            tracker = TrackerId, last_port = context.Request.Host.Port,
+        }));
+        app.MapGet($"/ap/api/static_tracker/{TrackerId}", () => Results.Content("""
+            {"player_locations_total":[{"team":0,"player":1,"total_locations":10}],
+             "player_game":[{"team":0,"player":1,"game":"FFXIV New Character"}]}
+            """, "application/json"));
+        app.MapGet($"/ap/api/tracker/{TrackerId}", () => Results.Content("""
+            {"player_checks_done":[{"team":0,"player":1,"locations":[7,12]}],
+             "aliases":[{"team":0,"player":1,"alias":"Marauder"}]}
+            """, "application/json"));
+        app.MapGet("/", async (HttpContext context) =>
         {
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             peer.SetResult(socket);
@@ -186,23 +200,35 @@ internal sealed class RoomServer : IAsyncDisposable
     }
 
     public async Task Connect(Tracker tracker, ulong character = 42, string firstClass = "MRD", string password = "",
-        bool sendRoomInfo = true)
+        bool sendRoomInfo = true, bool viaRoomPage = false)
     {
         await app.StartAsync(timeout.Token);
-        tracker.Connect(new Uri(app.Urls.Single()).Authority, "Player", password, character, firstClass);
+        var host = new Uri(app.Urls.Single()).Authority;
+        var address = viaRoomPage ? $"{host}/ap/room/{RoomId}" : host;
+        tracker.Connect(address, "Player", password, character, firstClass);
         await peer.Task.WaitAsync(timeout.Token);
         if (sendRoomInfo)
             await Send("""[{"cmd":"RoomInfo","seed_name":"test"}]""");
     }
 
     public async Task Seed(Tracker tracker, Check[] checks, bool synced = true, long[]? received = null,
-        int schema = 1, ulong character = 42, string firstClass = "MRD", long[]? missing = null)
+        int schema = 1, ulong character = 42, string firstClass = "MRD", long[]? missing = null,
+        bool viaRoomPage = false, bool advertisePlayers = false)
     {
-        await Connect(tracker, character, firstClass);
+        await Connect(tracker, character, firstClass, viaRoomPage: viaRoomPage);
         var json = JsonSerializer.Serialize(new
         {
             cmd = "Connected", team = 0, slot = 1, checked_locations = Array.Empty<long>(),
             missing_locations = missing ?? checks.Select(check => check.Id).ToArray(),
+            players = advertisePlayers ? new[]
+            {
+                new RoomMember(0, 1, "Marauder", "Player"), new RoomMember(0, 2, "Miner", "Second"),
+                new RoomMember(0, 3, "Group", "Group"),
+            } : null,
+            slot_info = advertisePlayers ? new Dictionary<int, RoomSlot>
+            {
+                [1] = new("FFXIV New Character", 1), [2] = new("Other Game", 1), [3] = new("Group", 2),
+            } : null,
             slot_data = new
             {
                 schema, goal = 99999, synced_duties = synced, checks,

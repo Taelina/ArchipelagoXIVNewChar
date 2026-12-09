@@ -102,7 +102,8 @@ try {
 # $($manifest.Name) $version
 
 - Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
-- Track checks and job caps in Dalamud with /apxiv.
+- See currently doable checks and automatically load room progress in /apxiv.
+- Bare remote addresses use secure WebSockets by default. Hosted room links resolve the server and web tracker.
 - See unlock receipts in the PvP Team chat log and diagnostics in /xllog.
 - Toggle crafting, gathering, and fishing independently. Spare rewards are cosmetic traps.
 - ARR cap items label both the class and its job upgrades.

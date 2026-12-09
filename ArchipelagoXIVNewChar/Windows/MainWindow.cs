@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
@@ -10,8 +9,6 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
 {
     private string password = "";
     private string checkFilter = "";
-    private bool hideChecked = true;
-    private bool currentJobOnly;
     private string? trackerLink;
 
     public override void Draw()
@@ -22,7 +19,7 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
         {
             var address = config.Address;
             var slot = config.Slot;
-            if (ImGui.InputText("Server", ref address, 512))
+            if (ImGui.InputText("Server or room URL", ref address, 512))
                 config.Address = address;
             if (ImGui.InputText("Slot", ref slot, 128))
                 config.Slot = slot;
@@ -60,15 +57,17 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
 
         if (ImGui.CollapsingHeader("Room tracker"))
         {
-            trackerLink ??= config.TrackerUrl;
-            ImGui.InputText("Tracker link", ref trackerLink, 512);
-            if (ImGui.Button("Load room tracker"))
+            if (tracker.TrackerLink == null)
             {
-                config.TrackerUrl = trackerLink.Trim();
-                config.Save();
+                trackerLink ??= config.TrackerUrl;
+                ImGui.InputText("Optional web tracker link", ref trackerLink, 512);
+                if (ImGui.Button("Load room tracker"))
+                {
+                    config.TrackerUrl = trackerLink.Trim();
+                    config.Save();
+                }
             }
             var room = plugin.RoomTracker;
-            room.Update(config.TrackerUrl);
             if (room.Status.Length > 0)
                 ImGui.TextWrapped(room.Status);
             foreach (var player in room.Players)
@@ -76,6 +75,15 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
                 var name = player.Alias ?? $"Slot {player.Player}";
                 var goal = player.GoalReached ? " · Goal reached" : "";
                 ImGui.TextWrapped($"Team {player.Team + 1} · {name} · {player.Game} · {player.Checked}/{player.Total}{goal}");
+            }
+            if (room.Players.Length == 0 && tracker.Active)
+            {
+                foreach (var (member, game, goalReached) in tracker.RoomPlayers)
+                {
+                    var name = string.IsNullOrEmpty(member.Alias) ? member.Name : member.Alias;
+                    var goal = goalReached ? " · Goal reached" : "";
+                    ImGui.TextWrapped($"Team {member.Team + 1} · {name} · {game}{goal}");
+                }
             }
         }
 
@@ -99,39 +107,27 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
                 ImGui.TextUnformatted($"{tracker.ItemName(id)} ×{tracker.CountItem(id)}");
         }
 
-        ImGui.Checkbox("Hide completed checks", ref hideChecked);
-        ImGui.Checkbox("Current job only", ref currentJobOnly);
         ImGui.InputText("Search checks", ref checkFilter, 128);
         if (seed.SyncedDuties)
             ImGui.TextUnformatted("Duty bosses require level sync.");
         if (!plugin.FateDetectionAvailable)
             ImGui.TextWrapped("FATE detection is unavailable for this game build.");
 
-        foreach (var check in seed.Checks)
+        var any = false;
+        foreach (var check in plugin.DoableChecks())
         {
-            var done = tracker.IsChecked(check.Id);
-            if (done && hideChecked)
-                continue;
-            if (currentJobOnly && !check.MatchesJob(plugin.Job, track))
-                continue;
             var name = tracker.LocationName(check);
             if (checkFilter.Length > 0 &&
                 !name.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
                 !check.Zone.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
                 !tracker.JobLabel(check).Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
-            var pending = tracker.IsPending(check.Id);
-            var blocker = done || pending ? null : tracker.Blocker(check);
-            if (!done && !pending && blocker == null && check.Kind is not ("quest" or "duty_access"))
-                blocker = check.Kind is "boss" or "attunement" or "fate" or "craft" or "gather" or "fish"
-                    ? plugin.ReportBlocker(check)
-                    : "Automatic detection unavailable for this check type";
-            var color = done ? new Vector4(.55f, .62f, .65f, 1) :
-                blocker == null ? new Vector4(.54f, .87f, .68f, 1) : new Vector4(.95f, .73f, .41f, 1);
-
-            ImGui.TextColored(color, name);
-            ImGui.TextWrapped(done ? "Checked" : pending ? "Awaiting server confirmation" :
-                blocker ?? "Ready (automatic detection)");
+            ImGui.TextUnformatted(name);
+            any = true;
         }
+        if (!any)
+            ImGui.TextWrapped(checkFilter.Length == 0
+                ? "No checks available on this job in your current location."
+                : "No available checks match your search.");
     }
 }

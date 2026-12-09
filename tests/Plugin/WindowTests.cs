@@ -27,6 +27,36 @@ public sealed class WindowTests
         Draw(window.Draw);
     }
 
+    [Fact]
+    public async Task OffersOnlyPendingFreeChecksTheCurrentCharacterCanComplete()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        var zone = game.Zone;
+        await room.Seed(tracker,
+            [new(1, "Ready", "quest", zone, 1, "MRD", [], []),
+             new(2, "Waiting for item", "quest", zone, 1, "MRD", [20], []),
+             new(3, "Other job", "craft", zone, 1, "CUL", [], []),
+             new(4, "Other zone", "attunement", "Gridania", 1, "MRD", [], []),
+             new(5, "Higher level", "quest", zone, 6, "MRD", [], []),
+             new(6, "Unsupported", "unknown", zone, 1, "MRD", [], []),
+             new(7, "FATE hook unavailable", "fate", zone, 1, "MRD", [], []),
+             new(8, "Sastasha", "boss", "Sastasha", 1, "MRD", [], [], DutyId: 4)]);
+        Assert.Equal(1, Assert.Single(game.Plugin.DoableChecks()).Id);
+        tracker.Report(tracker.Seed!.Checks[0], game.Character);
+        Assert.Empty(game.Plugin.DoableChecks());
+        await room.Items(20);
+        await room.Pump(tracker, () => tracker.HasItem(20));
+        Assert.Equal(2, Assert.Single(game.Plugin.DoableChecks()).Id);
+        game.Duty = 4;
+        Assert.DoesNotContain(game.Plugin.DoableChecks(), check => check.Id == 8);
+        game.Synced = true;
+        Assert.Contains(game.Plugin.DoableChecks(), check => check.Id == 8);
+        game.Character = 43;
+        Assert.Empty(game.Plugin.DoableChecks());
+    }
+
     [Theory]
     [InlineData("image/jpeg", 2, true)]
     [InlineData("image/png", 0, false)]

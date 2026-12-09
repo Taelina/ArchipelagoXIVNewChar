@@ -27,4 +27,5 @@ Build an Archipelago randomizer for a fresh FFXIV character. The Dalamud plugin 
 - Credit only personal crafting, gathering, and FATE completions. Repeatable activities require a connected completion. Quests completed early or offline can be reconciled after their gates open. Native Duty Finder unlock checks use the game's persistent unlock flag.
 - Treat missing evidence of level sync as ineligible on synced-only seeds. Replay confirmed transport submissions safely after reconnect. Preserve compatibility with previously shipped check and item IDs.
 - Reserve local PvP Team chat messages for received unlocks. Put errors, gameplay warnings, and connection diagnostics in the Dalamud log.
+- List only currently doable checks in the client. Load room progress on connection and use TLS by default for bare remote server addresses.
 - Before claiming route changes work, run region and progression tests, verify new and existing cutoffs against generated seed data, and distinguish Archipelago integration tests from live FFXIV detector testing.

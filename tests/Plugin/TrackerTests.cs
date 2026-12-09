@@ -59,6 +59,10 @@ public sealed class TrackerTests
     [InlineData("archipelago://127.0.0.1:38282", "ws://127.0.0.1:38282")]
     [InlineData("[::1]", "ws://[::1]:38281")]
     [InlineData("localhost:80", "ws://localhost:80")]
+    [InlineData("archipelago.gg:12345", "wss://archipelago.gg:12345")]
+    [InlineData("archipelago://example.test", "wss://example.test:38281")]
+    [InlineData("ws://example.test:12345", "ws://example.test:12345")]
+    [InlineData("example.test/multiworld", "wss://example.test:443")]
     [InlineData("wss://example.test/multiworld", "wss://example.test:443")]
     public void NormalizesHostAndPortAndPreservesExplicitSecureUrls(string address, string endpoint)
     {
@@ -66,6 +70,49 @@ public sealed class TrackerTests
         tracker.Connect(address, "Player", "", 42);
         Assert.True(tracker.Active);
         Assert.Equal($"Opening a WebSocket to {endpoint}.", tracker.Status);
+    }
+
+    [Fact]
+    public async Task GetsPlayerAndGoalProgressFromTheServerWithoutAWebTrackerLink()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker, [], advertisePlayers: true);
+        Assert.Null(tracker.TrackerLink);
+        var subscriptions = await room.Receive(tracker, "SetNotify");
+        var requested = await room.Receive(tracker, "Get");
+        var keys = new[] { "_read_client_status_0_1", "_read_client_status_0_2" };
+        Assert.Equal(keys, subscriptions.GetProperty("keys").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal(keys, requested.GetProperty("keys").EnumerateArray().Select(key => key.GetString()));
+        await room.Send("""[{"cmd":"Retrieved","keys":{"_read_client_status_0_1":20,"_read_client_status_0_2":30}}]""");
+        await room.Pump(tracker, () => tracker.RoomPlayers.Any(player => player.GoalReached));
+        Assert.Collection(tracker.RoomPlayers,
+            player => Assert.Equal(("Marauder", "FFXIV New Character", false), (player.Member.Alias, player.Game, player.GoalReached)),
+            player => Assert.Equal(("Miner", "Other Game", true), (player.Member.Alias, player.Game, player.GoalReached)));
+        await room.Send("""
+            [{"cmd":"RoomUpdate","players":[{"team":0,"slot":1,"alias":"New alias","name":"Player"}]},
+             {"cmd":"SetReply","key":"_read_client_status_0_1","value":30}]
+            """);
+        await room.Pump(tracker, () => tracker.RoomPlayers.Any(player => player.Member.Alias == "New alias" && player.GoalReached));
+    }
+
+    [Fact]
+    public async Task ResolvesHostedRoomAndLoadsItsWebTrackerAutomaticallyOnLogin()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        await room.Seed(game.Plugin.Tracker, [], viaRoomPage: true);
+        Assert.EndsWith($"/ap/tracker/{RoomServer.TrackerId}", game.Plugin.Tracker.TrackerLink);
+        Assert.Equal("", game.Config.TrackerUrl);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (game.Plugin.RoomTracker.Players.Length == 0)
+        {
+            game.Tick();
+            await Task.Delay(5, timeout.Token);
+        }
+        Assert.Equal(new PlayerProgress(0, 1, "Marauder", "FFXIV New Character", 2, 10, false),
+            Assert.Single(game.Plugin.RoomTracker.Players));
     }
 
     [Fact]

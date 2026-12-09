@@ -43,6 +43,9 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
     public int? MaximumCap { get; init; }
 }
 
+internal sealed record RoomMember(int Team, int Slot, string Alias, string Name);
+internal sealed record RoomSlot(string Game, int Type);
+
 internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null,
     Action<string>? announceUnlocks = null) : IDisposable
 {
@@ -80,10 +83,17 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private bool syncing;
     private bool goalSent;
     private DateTime? responseDeadline;
+    private RoomMember[] roomMembers = [];
+    private Dictionary<int, RoomSlot> roomSlots = new();
+    private readonly Dictionary<string, int> roomStatuses = new();
 
     public Seed? Seed { get; private set; }
     public string Status { get; private set; } = "Disconnected";
     public bool Active => connection != null;
+    public string? TrackerLink => Seed == null ? null : connection?.TrackerLink;
+    public IEnumerable<(RoomMember Member, string Game, bool GoalReached)> RoomPlayers =>
+        roomMembers.Select(member => (member, roomSlots.GetValueOrDefault(member.Slot)?.Game ?? "",
+            roomStatuses.GetValueOrDefault(StatusKey(member)) == 30));
     public string StartingClass => Seed?.StartingClass ?? "MRD";
     public int StartingCap => JobCap(StartingClass);
 
@@ -154,19 +164,36 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         if (address.StartsWith(archipelagoScheme, StringComparison.OrdinalIgnoreCase))
             address = address[archipelagoScheme.Length..];
         var explicitScheme = address.Contains("://", StringComparison.Ordinal);
-        var endpoint = explicitScheme ? address : $"ws://{address}";
+        var endpoint = explicitScheme ? address : $"https://{address}";
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("ws" or "wss") || uri.Host.Length == 0 || uri.UserInfo.Length != 0 ||
-            uri.Fragment.Length != 0 || !explicitScheme && (uri.AbsolutePath != "/" || uri.Query.Length != 0))
+            || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
         {
-            SetStatus("Enter a server address such as localhost:38281 or a wss:// URL from the host.",
-                error: true, repeat: true);
+            InvalidAddress();
             return;
         }
 
-        var authority = address.TrimEnd('/');
-        if (!explicitScheme && !authority[(authority.LastIndexOf(']') + 1)..].Contains(':'))
-            uri = new UriBuilder(uri) { Port = 38281 }.Uri;
+        var authority = address.Split('/', '?', '#')[0];
+        var hasPort = authority[(authority.LastIndexOf(']') + 1)..].Contains(':');
+        if (!explicitScheme && uri.IsLoopback)
+            uri = new UriBuilder(uri) { Scheme = "http", Port = hasPort ? uri.Port : -1 }.Uri;
+
+        var hostedRoom = HostedRoom.FromPage(uri);
+        if (hostedRoom == null)
+        {
+            if (uri.Fragment.Length != 0 || (explicitScheme
+                    ? uri.Scheme is not ("ws" or "wss")
+                    : uri.Segments.Contains("room/", StringComparer.Ordinal)))
+            {
+                InvalidAddress();
+                return;
+            }
+            if (!explicitScheme)
+            {
+                var scheme = uri.IsLoopback ? "ws" : "wss";
+                var port = hasPort ? uri.Port : uri.AbsolutePath == "/" ? 38281 : -1;
+                uri = new UriBuilder(uri) { Scheme = scheme, Port = port }.Uri;
+            }
+        }
 
         slot = requestedSlot.Trim();
         password = roomPassword;
@@ -187,10 +214,17 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         pending = new();
         syncing = false;
         goalSent = false;
+        roomMembers = [];
+        roomSlots.Clear();
+        roomStatuses.Clear();
         responseDeadline = null;
-        connection = new ArchipelagoConnection(uri);
-        SetStatus($"Opening a WebSocket to {uri.Scheme}://{uri.Host}:{uri.Port}.");
+        connection = new ArchipelagoConnection(uri, hostedRoom);
+        SetStatus(hostedRoom == null ? $"Opening a WebSocket to {uri.Scheme}://{uri.Host}:{uri.Port}."
+            : $"Looking up the Archipelago room on {uri.Host}.");
     }
+
+    private void InvalidAddress() => SetStatus("Enter a server address such as localhost:38281 or an Archipelago room link.",
+        error: true, repeat: true);
 
     public void Update(ulong character)
     {
@@ -359,6 +393,15 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 trapCursor = configuration.TrapCursors.GetValueOrDefault(key);
                 UpdateChecked(checkedIds);
                 configuration.Save();
+                if (packet.TryGetProperty("slot_info", out var slotInfo))
+                    roomSlots = slotInfo.Deserialize<Dictionary<int, RoomSlot>>(JsonOptions) ?? new();
+                UpdateRoomMembers(packet);
+                var statusKeys = roomMembers.Select(StatusKey).ToArray();
+                if (statusKeys.Length > 0)
+                {
+                    connection!.Send(new { cmd = "SetNotify", keys = statusKeys });
+                    connection.Send(new { cmd = "Get", keys = statusKeys });
+                }
                 break;
             case "ReceivedItems":
                 var index = packet.GetProperty("index").GetInt32();
@@ -402,8 +445,34 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
             case "RoomUpdate":
                 if (packet.TryGetProperty("checked_locations", out var locations))
                     UpdateChecked(locations);
+                UpdateRoomMembers(packet);
+                break;
+            case "Retrieved":
+                foreach (var value in packet.GetProperty("keys").EnumerateObject())
+                    UpdateRoomStatus(value.Name, value.Value);
+                break;
+            case "SetReply":
+                if (packet.GetProperty("key").GetString() is { } statusKey)
+                    UpdateRoomStatus(statusKey, packet.GetProperty("value"));
                 break;
         }
+    }
+
+    private static string StatusKey(RoomMember member) => $"_read_client_status_{member.Team}_{member.Slot}";
+
+    private void UpdateRoomMembers(JsonElement packet)
+    {
+        if (packet.TryGetProperty("players", out var players))
+            roomMembers = (players.Deserialize<RoomMember[]>(JsonOptions) ?? [])
+                .Where(player => roomSlots.GetValueOrDefault(player.Slot) is null or { Type: 1 })
+                .OrderBy(player => player.Team).ThenBy(player => player.Slot).ToArray();
+    }
+
+    private void UpdateRoomStatus(string key, JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var status) &&
+            roomMembers.Any(member => StatusKey(member) == key))
+            roomStatuses[key] = status;
     }
 
     private static Dictionary<long, string> ReadNames(JsonElement names) => names.EnumerateObject()

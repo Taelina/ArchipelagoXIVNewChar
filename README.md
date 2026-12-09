@@ -30,8 +30,8 @@ The person generating the multiworld needs to install the APWorld. Players joini
 ## Connect in game
 
 1. Create a fresh FFXIV character with the starting class in your slot's YAML and log in.
-2. Open `/apxiv`, enter the server address (for example `archipelago.gg:38281`), your exact slot name, and the password if required. Click **Connect**. The first successful connection binds the slot to that character.
-3. Use the tracker to see which checks are available and which are waiting for an unlock. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
+2. Open `/apxiv`, enter the server address or the hosted room page URL, your exact slot name, and the password if required. Click **Connect**. Bare remote addresses use `wss://` automatically, and loopback addresses use `ws://`. For a self-hosted remote server using plain WebSockets, enter its explicit `ws://` address. The first successful connection binds the slot to that character.
+3. Use the tracker to see which unsubmitted checks you can do on your current job and level in your current location. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
 
 If connection fails, use the room's **Connect** host and port and the exact slot name. The status in `/apxiv` shows the current connection stage or refusal. Open `/xllog` for connection history, errors, and gameplay warnings. To see unlock receipts, enable **PvP Team** in your chat tab's log filters. Unlock messages appear only in your own chat log.
 
@@ -61,9 +61,9 @@ Full ARR seeds include the opening MSQ branch of the selected class and all elig
 
 The tracker detects quests, native Duty Finder unlocks, main Aetheryte attunements, FATE rewards, personal item production, and boss encounters. Stay connected for attunements, FATEs, crafting, gathering, fishing, and boss clears. Quests and native dungeon access can be recovered after reconnect once their Archipelago gates open.
 
-The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. It shows the active job, its seed cap, and which actions need a different job, region, or level. The APWorld supplies job aliases and cap rules.
+The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. It shows the active job and its seed cap. The APWorld supplies job aliases and cap rules.
 
-To follow the whole multiworld, expand **Room tracker** in `/apxiv`, paste the hosted room's tracker link, and click **Load room tracker**. That view polls the host's tracker's public JSON endpoints about once a minute while open, including when you are disconnected from your slot. It shows team, slot, game, check totals, and goal status. A host needs to provide the tracker API for this view. [WebHost tracker API](https://github.com/ArchipelagoMW/Archipelago/blob/main/WebHostLib/api/tracker.py) · [Archipelago network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/main/docs/network%20protocol.md)
+Expand **Room tracker** in `/apxiv` to see players and goal statuses from the server automatically. If you connected using a hosted room page URL, the plugin also loads the room's web tracker and shows each player's check totals. A direct server address provides the player roster and goal statuses. To add check totals for a direct connection, use the optional web tracker link if the host provides one. [WebHost room API](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/WebHostLib/api/room.py) · [Archipelago network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/docs/network%20protocol.md)
 
 [Battles and Duty Support](https://na.finalfantasyxiv.com/game_manual/dutysupport/) / [Ultima Weapon trial changes](https://na.finalfantasyxiv.com/lodestone/topics/detail/c73cd284013587066d8f9e697fab1db9f007372c/) / [Steps of Faith changes](https://na.finalfantasyxiv.com/lodestone/topics/detail/5130fef15f5ffc6a72fd818eb1843a592e39b93c)
 
