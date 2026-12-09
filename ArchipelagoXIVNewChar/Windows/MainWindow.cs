@@ -377,18 +377,13 @@ internal sealed class MainWindow : Window
     {
         var tracker = plugin.Tracker;
         var web = plugin.RoomTracker;
-        var players = web.Players.Length > 0
-            ? web.Players.Select(player => (Name: player.Alias ?? $"Slot {player.Player}", player.Game,
-                player.Team, Progress: $"{player.Checked} / {player.Total}", player.GoalReached)).ToArray()
-            : tracker.RoomPlayers.Select(player => (Name: string.IsNullOrEmpty(player.Member.Alias)
-                ? player.Member.Name : player.Member.Alias, player.Game, player.Member.Team,
-                Progress: "", player.GoalReached)).ToArray();
+        var players = tracker.GetRoomRows(web.Players).ToArray();
         if (players.Length == 0)
         {
             ImGui.TextWrapped(web.Status.Length == 0 ? "Waiting for room progress." : web.Status);
             return;
         }
-        var showProgress = web.Players.Length > 0 || players.Any(player => player.GoalReached);
+        var showProgress = players.Any(player => player.Checked.HasValue || player.GoalReached);
         if (!ImGui.BeginTable("Room players", showProgress ? 3 : 2, ListFlags))
             return;
         ImGui.TableSetupColumn("Player", ImGuiTableColumnFlags.WidthStretch, 2);
@@ -398,7 +393,7 @@ internal sealed class MainWindow : Window
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableHeadersRow();
         var multipleTeams = players.Any(player => player.Team != players[0].Team);
-        foreach (var (name, game, team, progress, goalReached) in players)
+        foreach (var (name, game, team, checkedCount, total, goalReached) in players)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
@@ -408,6 +403,7 @@ internal sealed class MainWindow : Window
             if (!showProgress)
                 continue;
             ImGui.TableNextColumn();
+            var progress = checkedCount.HasValue ? $"{checkedCount} / {total}" : "";
             if (goalReached)
             {
                 ImGui.TextColored(Accent, "Goal reached");
@@ -415,7 +411,7 @@ internal sealed class MainWindow : Window
                     ImGui.TextDisabled(progress);
             }
             else
-                ImGui.TextUnformatted(progress);
+                ImGui.TextUnformatted(progress.Length > 0 ? progress : "—");
         }
         ImGui.EndTable();
     }

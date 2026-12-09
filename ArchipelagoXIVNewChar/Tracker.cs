@@ -48,6 +48,7 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
 
 internal sealed record RoomMember(int Team, int Slot, string Alias, string Name);
 internal sealed record RoomSlot(string Game, int Type);
+internal sealed record RoomPlayerRow(string Name, string Game, int Team, int? Checked, int? Total, bool GoalReached);
 
 internal sealed record ItemChatMessage(string Player, string Action, string Item, string? Other = null,
     bool IsLevelCap = false);
@@ -107,6 +108,46 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
             roomStatuses.GetValueOrDefault(StatusKey(member)) == 30));
     public string StartingClass => Seed?.StartingClass ?? "MRD";
     public int StartingCap => JobCap(StartingClass);
+
+    public IEnumerable<RoomPlayerRow> GetRoomRows(IEnumerable<PlayerProgress> webPlayers)
+    {
+        var web = webPlayers.ToLookup(player => (player.Team, player.Player));
+        var roster = RoomPlayers.ToDictionary(player => (player.Member.Team, player.Member.Slot));
+        if (roster.Count == 0)
+        {
+            foreach (var group in web)
+            {
+                var player = group.First();
+                if (roomSlots.GetValueOrDefault(player.Player) is null or { Type: 1 })
+                {
+                    var member = new RoomMember(player.Team, player.Player, player.Alias ?? "", "");
+                    roster.Add((member.Team, member.Slot), (member, player.Game, player.GoalReached));
+                }
+            }
+        }
+
+        var seed = Seed;
+        if (seed != null)
+        {
+            var local = new RoomMember(connectedTeam, connectedSlot, "", PlayerName(connectedSlot));
+            roster.TryAdd((local.Team, local.Slot), (local, Game, false));
+        }
+
+        foreach (var ((team, slotId), (member, game, goalReached)) in roster.OrderBy(entry => entry.Key))
+        {
+            var progress = web[(team, slotId)].FirstOrDefault();
+            var local = seed != null && team == connectedTeam && slotId == connectedSlot;
+            var name = !string.IsNullOrWhiteSpace(member.Alias) ? member.Alias
+                : !string.IsNullOrWhiteSpace(member.Name) ? member.Name
+                : local ? PlayerName(slotId) : $"Slot {slotId}";
+            var reached = roomStatuses.TryGetValue(StatusKey(member), out var status)
+                ? status == 30
+                : goalReached || progress?.GoalReached == true;
+            yield return new RoomPlayerRow(name, game.Length > 0 ? game : progress?.Game ?? "", team,
+                local ? checkedLocations.Count : progress?.Checked,
+                local ? seed!.Checks.Length : progress?.Total, reached);
+        }
+    }
 
     public bool IsJobAllowed(string job) => Seed?.AllowedJobs?.Contains(job) ?? true;
 

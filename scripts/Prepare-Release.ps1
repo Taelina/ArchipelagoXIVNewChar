@@ -112,6 +112,7 @@ try {
 - The Checks tab shows available checks across unlocked jobs and labels the jobs that can do each check.
 - Filter checks by job or category, or follow your current job.
 - Recover saved Aetheryte attunements after reconnect. Production checks require the corresponding job unlock.
+- The Room tab keeps the server's player names and shows your live check total alongside available web tracker totals.
 - The trap pool contains 26 FFXIV memes. The popup varies in size and position.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.

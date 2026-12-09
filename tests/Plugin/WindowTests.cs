@@ -88,7 +88,36 @@ public sealed class WindowTests
         Assert.Contains("Marauder", players);
         Assert.Contains("Miner", players);
         Assert.DoesNotContain("Group", players);
+        Assert.Contains("0 / 4", players);
         Assert.Contains("Test meme trap", RenderText(window.DrawSettings));
+    }
+
+    [Fact]
+    public async Task RoomTabKeepsServerPlayerNamesAndShowsLiveProgressWithPartialWebData()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        var window = new MainWindow(game.Plugin);
+        await room.Seed(tracker,
+            [new(7, "Opening", "quest", game.Zone, 1, "MRD", [], [], QuestId: 300),
+             new(12, "Sastasha", "boss", "Sastasha", 1, "MRD", [], [])],
+            viaRoomPage: true, advertisePlayers: true);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (game.Plugin.RoomTracker.Players.Length == 0)
+        {
+            game.Tick();
+            await Task.Delay(5, timeout.Token);
+        }
+
+        await room.Send("""[{"cmd":"RoomUpdate","checked_locations":[7]},{"cmd":"SetReply","key":"_read_client_status_0_2","value":30}]""");
+        await room.Pump(tracker, () => tracker.IsChecked(7) && tracker.RoomPlayers.Any(player => player.GoalReached));
+        var players = RenderText(window.DrawRoom);
+        Assert.Contains("Marauder", players);
+        Assert.Contains("Miner", players);
+        Assert.Contains("1 / 2", players);
+        Assert.Contains("Goal reached", players);
+        Assert.DoesNotContain("Slot 1", players);
     }
 
     [Theory]

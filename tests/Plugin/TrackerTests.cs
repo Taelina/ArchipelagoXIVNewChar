@@ -144,8 +144,32 @@ public sealed class TrackerTests
             game.Tick();
             await Task.Delay(5, timeout.Token);
         }
-        Assert.Equal(new PlayerProgress(0, 1, "Marauder", "FFXIV New Character", 2, 10, false),
+        Assert.Equal(new PlayerProgress(0, 1, null, "FFXIV New Character", 2, 10, false),
             Assert.Single(game.Plugin.RoomTracker.Players));
+    }
+
+    [Fact]
+    public async Task RoomTotalsUseTeamAndSlotAndKeepLiveNamesAndStatus()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker, [], advertisePlayers: true);
+        await room.Send("""
+            [{"cmd":"RoomUpdate","players":[{"team":0,"slot":1,"alias":"Marauder","name":"Player"},
+              {"team":0,"slot":2,"alias":"","name":"Miner"},{"team":1,"slot":1,"alias":"","name":"Second team"}]},
+             {"cmd":"SetReply","key":"_read_client_status_0_2","value":30}]
+            """);
+        await room.Pump(tracker, () => tracker.RoomPlayers.Any(player => player.GoalReached));
+        var rows = tracker.GetRoomRows([
+            new(0, 1, null, "FFXIV New Character", 2, 10, false),
+            new(0, 2, "Old alias", "Other Game", 8, 12, false),
+            new(1, 1, null, "FFXIV New Character", 3, 10, false)
+        ]);
+        Assert.Collection(rows,
+            row => Assert.Equal(new RoomPlayerRow("Marauder", "FFXIV New Character", 0, 0, 0, false), row),
+            row => Assert.Equal(new RoomPlayerRow("Miner", "Other Game", 0, 8, 12, true), row),
+            row => Assert.Equal(new RoomPlayerRow("Second team", "FFXIV New Character", 1, 3, 10, false), row));
     }
 
     [Fact]

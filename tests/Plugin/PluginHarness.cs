@@ -192,7 +192,7 @@ internal sealed class RoomServer : IAsyncDisposable
             """, "application/json"));
         app.MapGet($"/ap/api/tracker/{TrackerId}", () => Results.Content("""
             {"player_checks_done":[{"team":0,"player":1,"locations":[7,12]}],
-             "aliases":[{"team":0,"player":1,"alias":"Marauder"}]}
+             "aliases":[{"team":0,"player":1,"alias":null}]}
             """, "application/json"));
         app.MapGet("/", async (HttpContext context) =>
         {
