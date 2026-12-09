@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace ArchipelagoXIVNewChar;
 
-internal sealed class WebTracker : IDisposable
+internal sealed class WebTracker(Action<string>? logError = null) : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -48,7 +48,10 @@ internal sealed class WebTracker : IDisposable
             Status = "";
             (apiRoot, trackerId) = ParseLink(trackerLink);
             if (apiRoot == null && trackerLink.Length != 0)
+            {
                 Status = "Enter an Archipelago room tracker link.";
+                logError?.Invoke(Status);
+            }
         }
 
         if (apiRoot == null || trackerId == null)
@@ -67,6 +70,9 @@ internal sealed class WebTracker : IDisposable
                                            InvalidOperationException or NotSupportedException)
             {
                 Status = "Could not load the room tracker API. Check the link and host version.";
+                var reason = ex is HttpRequestException { StatusCode: { } httpStatus }
+                    ? $"HTTP {(int)httpStatus}" : ex.GetType().Name;
+                logError?.Invoke($"Archipelago room tracker request failed ({reason}). {Status}");
             }
             finally
             {

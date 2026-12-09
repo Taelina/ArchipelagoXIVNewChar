@@ -26,8 +26,6 @@ internal sealed class PluginHarness : IDisposable
     public Configuration Config { get; } = new();
     public Plugin Plugin { get; }
     public List<XivChatEntry> ChatLines { get; } = [];
-    public IEnumerable<string> Warnings => ChatLines.Where(entry => entry.Name.TextValue != "Archipelago Connection")
-        .Select(entry => entry.Message.TextValue);
     public List<(string Level, string Message)> Logs { get; } = [];
     public List<string> Toasts { get; } = [];
     public HashSet<uint> Quests { get; } = [];
@@ -208,7 +206,11 @@ internal sealed class RoomServer : IAsyncDisposable
             slot_data = new
             {
                 schema, goal = 99999, synced_duties = synced, checks,
-                items = new Dictionary<long, string> { [10] = "Marauder cap", [11] = "Culinarian cap", [20] = "Zone key" },
+                items = new Dictionary<long, string>
+                {
+                    [10] = "Marauder cap", [11] = "Culinarian cap", [20] = "Zone key",
+                    [30] = "Meme trap", [0xFF1404] = "Sailor's Token",
+                },
                 cap_item = 10, craft_job_item = 11, regions = new Dictionary<string, long> { ["Gridania"] = 20 },
                 trap_messages = new Dictionary<long, string> { [30] = "Meme" },
             },

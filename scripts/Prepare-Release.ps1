@@ -103,7 +103,7 @@ try {
 
 - Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
 - Track checks and job caps in Dalamud with /apxiv.
-- See connection diagnostics, item receipts, and check confirmations in the PvP Team chat log.
+- See unlock receipts in the PvP Team chat log and diagnostics in /xllog.
 - Toggle crafting, gathering, and fishing independently. Spare rewards are cosmetic traps.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.

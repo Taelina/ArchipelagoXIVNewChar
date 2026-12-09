@@ -122,7 +122,7 @@ internal sealed class TrapMemeOverlay(ITextureProvider textures, IToastGui toast
         }
         catch (Exception exception)
         {
-            log.Debug(exception, "Could not load Archipelago trap meme {Url}.", url);
+            log.Warning(exception, "Could not load Archipelago trap meme {Url}.", url);
             return null;
         }
     }

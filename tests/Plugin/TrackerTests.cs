@@ -69,7 +69,7 @@ public sealed class TrackerTests
     }
 
     [Fact]
-    public async Task WritesConnectionStagesAndRefusalToPvpChatAndPluginLogWithoutPassword()
+    public async Task WritesConnectionStagesAndRefusalOnlyToPluginLogWithoutPassword()
     {
         using var game = new PluginHarness();
         await using var room = new RoomServer();
@@ -85,20 +85,15 @@ public sealed class TrackerTests
         Assert.Equal("Version", version.GetProperty("class").GetString());
         await room.Send("""[{"cmd":"ConnectionRefused","errors":["InvalidSlot","InvalidPassword","IncompatibleVersion"]}]""");
         await room.Pump(tracker, () => !tracker.Active);
-        Assert.All(game.ChatLines, line =>
-        {
-            Assert.Equal(Dalamud.Game.Text.XivChatType.PvPTeam, line.Type);
-            Assert.DoesNotContain(password, line.Message.TextValue);
-        });
-        Assert.Collection(game.ChatLines,
-            line => Assert.StartsWith("Opening a WebSocket", line.Message.TextValue),
-            line => Assert.StartsWith("WebSocket open", line.Message.TextValue),
-            line => Assert.Contains("Signing in", line.Message.TextValue),
-            line => Assert.Equal(tracker.Status, line.Message.TextValue));
+        Assert.Empty(game.ChatLines);
+        Assert.Collection(game.Logs,
+            entry => Assert.StartsWith("Opening a WebSocket", entry.Message),
+            entry => Assert.StartsWith("WebSocket open", entry.Message),
+            entry => Assert.Contains("Signing in", entry.Message),
+            entry => Assert.Equal(("Error", tracker.Status), entry));
         Assert.Contains("case-sensitive slot name", tracker.Status);
         Assert.Contains("room password", tracker.Status);
         Assert.Contains("compatibility setting", tracker.Status);
-        Assert.Contains(game.Logs, entry => entry is ("Warning", _) && entry.Message == tracker.Status);
         Assert.All(game.Logs, entry => Assert.DoesNotContain(password, entry.Message));
     }
 

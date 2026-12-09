@@ -55,7 +55,7 @@ public sealed class Plugin : IDalamudPlugin
 
     internal Configuration Configuration { get; }
     internal Tracker Tracker { get; }
-    internal WebTracker RoomTracker { get; } = new();
+    internal WebTracker RoomTracker { get; } = new(message => WriteDiagnostic(message, true));
     internal bool FateDetectionAvailable => gameplayChecks.FateDetectionAvailable;
     internal ulong Character => PlayerState.IsLoaded ? PlayerState.ContentId : 0;
     internal string FirstClass => PlayerState.IsLoaded
@@ -123,7 +123,7 @@ public sealed class Plugin : IDalamudPlugin
         this.questCompleted = questCompleted;
         this.dutyUnlocked = dutyUnlocked;
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? LoadLegacyConfiguration();
-        Tracker = new Tracker(Configuration, WriteConnectionLog);
+        Tracker = new Tracker(Configuration, WriteDiagnostic, WriteUnlockChat);
         trapMemes = new TrapMemeOverlay(Textures, Toast, Log, trapHandler);
         gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log,
             attunement, dutyQueue);
@@ -188,7 +188,7 @@ public sealed class Plugin : IDalamudPlugin
                 trapMemes.Show(trap);
             else
                 Toast.ShowNormal(trap);
-            WriteChat(trap, "Archipelago Trap");
+            Log.Information("Archipelago trap. {Message}", trap);
             nextTrap = DateTime.UtcNow.AddSeconds(3);
         }
 
@@ -247,24 +247,23 @@ public sealed class Plugin : IDalamudPlugin
             warning = warning == null ? contentWarning : $"{warning} {contentWarning}";
 
         if (warning != null && warning != previousWarning)
-            WriteChat(warning, "Archipelago");
+            Log.Warning("{Message}", warning);
         previousWarning = warning;
     }
 
-    private static void WriteConnectionLog(string message, bool error)
+    private static void WriteDiagnostic(string message, bool error)
     {
-        WriteChat(message, "Archipelago Connection");
         if (error)
-            Log.Warning("{Message}", message);
+            Log.Error("{Message}", message);
         else
             Log.Information("{Message}", message);
     }
 
-    private static void WriteChat(string message, string name) =>
+    private static void WriteUnlockChat(string message) =>
         Chat.Print(new XivChatEntry
         {
             Type = XivChatType.PvPTeam,
-            Name = new SeStringBuilder().AddText(name).Build(),
+            Name = new SeStringBuilder().AddText("Archipelago Unlock").Build(),
             Message = new SeStringBuilder().AddText(message).Build(),
         });
 

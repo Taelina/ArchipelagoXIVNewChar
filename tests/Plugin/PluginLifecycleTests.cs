@@ -45,22 +45,41 @@ public sealed class PluginLifecycleTests
         Assert.True(game.Plugin.CanPreviewTrap);
 
         await using var room = new RoomServer();
-        await room.Seed(tracker, [], received: [10, 30]);
+        await room.Seed(tracker, [], received: [10, 0xFF1404, 30]);
         game.Config.ShowTrapImages = false;
         game.Tick();
         Assert.Equal("Meme", game.Toasts[1]);
-        Assert.Equal("Meme", Assert.Single(game.Warnings));
+        var unlock = Assert.Single(game.ChatLines);
+        Assert.Equal(Dalamud.Game.Text.XivChatType.PvPTeam, unlock.Type);
+        Assert.Equal("Received Marauder cap.", unlock.Message.TextValue);
+        Assert.Contains(("Information", "Meme"), game.Logs);
         Assert.Equal(1, handler.Requests);
         tracker.Disconnect();
 
         await using var reconnect = new RoomServer();
-        await reconnect.Seed(tracker, [], received: [10, 30]);
+        await reconnect.Seed(tracker, [], received: [10, 0xFF1404, 30]);
         Assert.Null(tracker.TakeTrap(42));
-        await reconnect.Items(10, 30, 30);
+        await reconnect.Items(10, 0xFF1404, 30, 30);
         await reconnect.Pump(tracker, () => tracker.CountItem(30) == 2);
         Assert.Null(tracker.TakeTrap(43));
         Assert.Equal("Meme", tracker.TakeTrap(42));
         Assert.Null(tracker.TakeTrap(42));
+    }
+
+    [Fact]
+    public async Task CheckConfirmationsGoToThePluginLog()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        var check = new Check(1, "Opening", "quest", "Limsa Lominsa", 1, "MRD", [], []);
+        await room.Seed(tracker, [check]);
+        tracker.Report(check, game.Character);
+        await room.Receive(tracker, "LocationChecks");
+        await room.Send("""[{"cmd":"RoomUpdate","checked_locations":[1]}]""");
+        await room.Pump(tracker, () => tracker.IsChecked(1));
+        Assert.Contains(("Information", "Check confirmed. Opening"), game.Logs);
+        Assert.Empty(game.ChatLines);
     }
 
     private sealed class TrapResponses : HttpMessageHandler

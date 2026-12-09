@@ -43,9 +43,11 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
     public int? MaximumCap { get; init; }
 }
 
-internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null) : IDisposable
+internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null,
+    Action<string>? announceUnlocks = null) : IDisposable
 {
     private const string Game = "FFXIV New Character";
+    private const long LegacyFillerItemId = 0xFF1404;
     // Older slots only supplied the aliases present in their quest catalog.
     private static readonly Dictionary<string, string> BaseClassByUpgrade = new()
     {
@@ -383,12 +385,18 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                     received.Add(id);
                     itemCounts[id] = CountItem(id) + 1;
                 }
-                if (log != null && received.Count > previousCount)
+                if (announceUnlocks != null && Seed is { } itemSeed && received.Count > previousCount)
                 {
-                    var names = string.Join(", ", received.Skip(previousCount).Take(4).Select(ItemName));
-                    var count = received.Count - previousCount;
-                    var remaining = count > 4 ? $" and {count - 4} more" : "";
-                    log($"Received {names}{remaining}.", false);
+                    var unlocks = received.Skip(previousCount)
+                        .Where(id => id != LegacyFillerItemId && itemSeed.Items.ContainsKey(id) &&
+                            itemSeed.TrapMessages?.ContainsKey(id) != true)
+                        .ToArray();
+                    if (unlocks.Length > 0)
+                    {
+                        var names = string.Join(", ", unlocks.Take(4).Select(ItemName));
+                        var remaining = unlocks.Length > 4 ? $" and {unlocks.Length - 4} more" : "";
+                        announceUnlocks($"Received {names}{remaining}.");
+                    }
                 }
                 break;
             case "RoomUpdate":

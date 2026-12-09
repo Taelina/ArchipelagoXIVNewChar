@@ -14,9 +14,11 @@ public sealed class WebTrackerTests
     [InlineData("https://example.com/room/1234567890123456789012")]
     public void RejectsUnsupportedTrackerLinks(string link)
     {
-        using var tracker = new WebTracker();
+        var errors = new List<string>();
+        using var tracker = new WebTracker(errors.Add);
         tracker.Update(link);
         Assert.Equal("Enter an Archipelago room tracker link.", tracker.Status);
+        Assert.Equal(tracker.Status, Assert.Single(errors));
         Assert.Empty(tracker.Players);
         tracker.Update("");
         Assert.Equal("", tracker.Status);
@@ -53,7 +55,8 @@ public sealed class WebTrackerTests
         app.MapGet($"/api/tracker/{id}", () => Results.Content("{}", "application/json"));
         await app.StartAsync(timeout.Token);
         var origin = app.Urls.Single();
-        using var tracker = new WebTracker();
+        var errors = new List<string>();
+        using var tracker = new WebTracker(errors.Add);
 
         await Poll($"{origin}/ap/api/tracker/{id}/0/1/?ignored=x#tracker", "Updated at");
         Assert.Collection(tracker.Players,
@@ -64,6 +67,7 @@ public sealed class WebTrackerTests
 
         await Poll($"{origin}/tracker/{id}", "Could not load");
         Assert.Empty(tracker.Players);
+        Assert.Contains("JsonException", Assert.Single(errors));
 
         async Task Poll(string link, string status)
         {

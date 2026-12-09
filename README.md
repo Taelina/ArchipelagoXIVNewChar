@@ -33,7 +33,7 @@ The person generating the multiworld needs to install the APWorld. Players joini
 2. Open `/apxiv`, enter the server address (for example `archipelago.gg:38281`), your exact slot name, and the password if required. Click **Connect**. The first successful connection binds the slot to that character.
 3. Use the tracker to see which checks are available and which are waiting for an unlock. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
 
-If connection fails, use the room's **Connect** host and port and the exact slot name. The status in `/apxiv` shows the current connection stage or refusal. To see the connection history, enable **PvP Team** in your chat tab's log filters. The messages appear only in your own log, and connection diagnostics are also written to the Dalamud log.
+If connection fails, use the room's **Connect** host and port and the exact slot name. The status in `/apxiv` shows the current connection stage or refusal. Open `/xllog` for connection history, errors, and gameplay warnings. To see unlock receipts, enable **PvP Team** in your chat tab's log filters. Unlock messages appear only in your own chat log.
 
 For source builds and release packaging, see the [release guide](docs/RELEASING.md). The [project plan](PLAN.md) covers the original ARR design.
 
@@ -178,7 +178,7 @@ The three switches are independent. Set `crafting: false` to remove crafting cla
 
 Enable `recipe_level_unlocks` for shared recipe permits in ten-level bands. Enable `gathering_target_unlocks` for one permit per selected mining or botany material, shared by its checks across zones. The permits gate Archipelago check credit alongside the usual job and zone rules. FFXIV recipes and nodes remain available for normal gameplay.
 
-Every reward slot left after unlocks receives a cosmetic trap. Older YAMLs can still contain `trap_percentage`, which generation now ignores. Each trap posts its joke in the PvP Team chat log and shows a randomly selected FFXIV meme for four seconds. Click **Test meme trap** in `/apxiv` to preview one locally. Use **Show trap images** to switch received traps to text toasts. A failed image download also shows a text toast.
+Every reward slot left after unlocks receives a cosmetic trap. Older YAMLs can still contain `trap_percentage`, which generation now ignores. Each trap shows a randomly selected FFXIV meme for four seconds and records its joke in `/xllog`. Click **Test meme trap** in `/apxiv` to preview one locally. Use **Show trap images** to switch received traps to text toasts. A failed image download also shows a text toast.
 
 The meme pool links to the original images shared on Imgflip and the FFXIV forums. [Minfilia Requiem](https://imgflip.com/i/71owl6) · [Why It Empty](https://forum.square-enix.com/ffxiv/showthread.php?p=5646409) · [Role Queue Times](https://forum.square-enix.com/ffxiv/threads/483526) · [Healer Mindset](https://forum.square-enix.com/ffxiv/showthread.php?p=4050112) · [FFXIV Trinity Roles](https://forum.square-enix.com/ffxiv/threads/497910)
 

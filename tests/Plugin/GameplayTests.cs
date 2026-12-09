@@ -27,9 +27,10 @@ public sealed class GameplayTests
         game.Scan();
         Assert.False(tracker.IsPending(1));
         Assert.False(tracker.IsPending(2));
-        Assert.Equal("Gridania is locked.", Assert.Single(game.Warnings));
+        Assert.Contains(("Warning", "Gridania is locked."), game.Logs);
+        Assert.Empty(game.ChatLines);
         game.Scan();
-        Assert.Single(game.Warnings);
+        Assert.Single(game.Logs, entry => entry.Message == "Gridania is locked.");
         await room.Items(20);
         await room.Pump(tracker, () => tracker.HasItem(20));
         game.Scan();
