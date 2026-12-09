@@ -70,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             var job = Job;
             var track = Tracker.JobTrack(job);
-            if (job != track || Tracker.HasJobTrack(track) || job.Length == 0)
+            if (job != track || Tracker.HasJobTrack(track) || job.Length == 0 || !Tracker.IsJobAllowed(job))
                 return track;
             var parentId = jobs.GetValueOrDefault(PlayerState.ClassJob.RowId).Parent;
             var parent = jobs.GetValueOrDefault(parentId).Code;
@@ -312,6 +312,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (!Tracker.CanReport(Character))
             return "Connect on the bound character to report checks.";
+        if (!Tracker.IsJobAllowed(Job))
+            return $"{Job} is locked in this seed.";
         if (!check.MatchesJob(Job, ActiveJobTrack))
             return $"Requires {Tracker.JobLabel(check)}.";
         if (Level < check.Level)

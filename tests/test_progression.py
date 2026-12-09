@@ -46,7 +46,8 @@ class ProgressionTests(unittest.TestCase):
                     duty_preset="none", include_duties=(), exclude_duties=(), crafting_checks="all",
                     gathering_checks="all", fishing_checks="all", recipe_level_unlocks=False,
                     gathering_target_unlocks=False, trap_percentage=0, blue_mage=False, beastmaster=False,
-                    crafting=True, gathering=True, extreme_duties=False, savage_duties=False):
+                    crafting=True, gathering=True, extreme_duties=False, savage_duties=False, ultimate_duties=False,
+                    job_preset="all", include_jobs=(), exclude_jobs=()):
         self.multiworld = MultiWorld(1)
         self.multiworld.game[1] = FFXIVWorld.game
         self.multiworld.player_name = {1: "Marauder"}
@@ -71,6 +72,8 @@ class ProgressionTests(unittest.TestCase):
         for key, value in (
             ("crafting", crafting), ("gathering", gathering),
             ("extreme_duties", extreme_duties), ("savage_duties", savage_duties),
+            ("ultimate_duties", ultimate_duties), ("job_preset", job_preset),
+            ("include_jobs", include_jobs), ("exclude_jobs", exclude_jobs),
             ("crafting_checks", crafting_checks), ("gathering_checks", gathering_checks),
             ("fishing_checks", fishing_checks), ("recipe_level_unlocks", recipe_level_unlocks),
             ("gathering_target_unlocks", gathering_target_unlocks), ("trap_percentage", trap_percentage),
@@ -182,7 +185,7 @@ class ProgressionTests(unittest.TestCase):
         ):
             with self.subTest(goal=goal):
                 self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True,
-                                 extreme_duties=True, savage_duties=True)
+                                 extreme_duties=True, savage_duties=True, ultimate_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -233,7 +236,7 @@ class ProgressionTests(unittest.TestCase):
         ):
             with self.subTest(goal=goal):
                 self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True,
-                                 extreme_duties=True, savage_duties=True)
+                                 extreme_duties=True, savage_duties=True, ultimate_duties=True)
                 self.world.create_items()
                 state = CollectionState(self.multiworld)
                 for item in self.multiworld.itempool:
@@ -298,7 +301,8 @@ class ProgressionTests(unittest.TestCase):
             ("pre_dawntrail", COLIBRI_QUEST, EW_DUTIES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2, extreme_duties=True, savage_duties=True)
+                self.setup_world(goal=goal, duty_preset="all", fates=2,
+                                 extreme_duties=True, savage_duties=True, ultimate_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -377,7 +381,8 @@ class ProgressionTests(unittest.TestCase):
             ("pre_evercold", quest_check_id(THRALL_QUEST), DT_DUTIES, DT_AETHERYTES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2, extreme_duties=True, savage_duties=True)
+                self.setup_world(goal=goal, duty_preset="all", fates=2,
+                                 extreme_duties=True, savage_duties=True, ultimate_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -560,6 +565,54 @@ class ProgressionTests(unittest.TestCase):
         self.setup_world(goal="ultima_weapon", extreme_duties=True, savage_duties=True)
         self.assertNotIn(extreme, self.world.duty_unlocks)
         self.assertNotIn(savage, self.world.duty_unlocks)
+
+    def test_ultimates_require_their_own_opt_in(self):
+        ultimate = "The Unending Coil of Bahamut (Ultimate)"
+        self.setup_world(goal="pre_shadowbringers", duty_preset="all", extreme_duties=True, savage_duties=True,
+                         include_duties=(ultimate,))
+        self.assertNotIn(ultimate, self.world.duty_unlocks)
+        self.setup_world(goal="pre_dawntrail", ultimate_duties=True, exclude_duties=(ultimate,))
+        self.assertNotIn(ultimate, self.world.duty_unlocks)
+        self.assertEqual(4, sum(title.endswith(" (Ultimate)") for title in self.world.duty_unlocks))
+        self.assertFalse(any(" (Savage)" in title or title.endswith(" (Extreme)")
+                             for title in self.world.duty_unlocks))
+        self.setup_world(goal="stormblood", ultimate_duties=True)
+        self.assertNotIn(ultimate, self.world.duty_unlocks)
+
+    def test_combat_role_presets_keep_only_eligible_job_quests_and_story_role_paths(self):
+        for preset, starter, finale, jobs in (
+            ("tank_only", "marauder", 68784, {"WAR", "PLD", "DRK", "GNB"}),
+            ("healer_only", "arcanist", 68808, {"WHM", "SCH", "AST"}),
+            ("melee_dps_only", "lancer", 68814, {"DRG", "MNK", "NIN", "SAM"}),
+            ("magic_dps_only", "arcanist", 69164, {"BLM", "SMN", "RDM"}),
+            ("physical_ranged_dps_only", "archer", 68814, {"BRD", "MCH", "DNC"}),
+        ):
+            with self.subTest(preset=preset):
+                self.setup_world(goal="shadowbringers", starting_class=starter, job_preset=preset,
+                                 crafting_checks=12, gathering_checks=8, fishing_checks=4, blue_mage=True)
+                checks = {check["id"]: check for check in self.world.checks}
+                slot = self.world.fill_slot_data()
+                self.assertEqual(checks[quest_check_id(69186)]["any_checks"], [quest_check_id(finale)])
+                self.assertEqual(set(checks[quest_check_id(finale)]["active_jobs"]), jobs)
+                self.assertNotIn("BLU", slot["allowed_jobs"])
+                self.assertIn("CUL", slot["allowed_jobs"])
+                self.assertIn("FSH", slot["allowed_jobs"])
+                if starter == "arcanist":
+                    self.assertIn("ACN", slot["allowed_jobs"])
+                self.assertTrue(all(set(check.get("active_jobs", ())).issubset(slot["allowed_jobs"])
+                                    for check in self.world.checks))
+
+    def test_job_lists_filter_shared_upgrades_and_production(self):
+        self.setup_world(goal="shadowbringers", starting_class="arcanist",
+                         include_jobs=("acn", "MIN", "FSH"), exclude_jobs=("SMN", "FSH"))
+        slot = self.world.fill_slot_data()
+        self.assertEqual(set(slot["allowed_jobs"]), {"ACN", "SCH", "MIN"})
+        self.assertEqual(set(self.world.job_caps), {"ACN", "MIN"})
+        self.assertEqual({check["job"] for check in self.world.checks if check["kind"] in PRODUCTION_KINDS}, {"MIN"})
+        self.assertEqual(slot["job_aliases"]["SCH"], "ACN")
+        for options in ({"job_preset": "tank_only"}, {"include_jobs": ("NIN",)}, {"exclude_jobs": ("ACN",)}):
+            with self.subTest(options=options), self.assertRaisesRegex(OptionError, "starting_class arcanist"):
+                self.setup_world(goal="ultima_weapon", starting_class="arcanist", **options)
 
     def test_optional_presets_respect_goal_cutoffs_and_do_not_change_victory(self):
         for goal, expected, victory in (

@@ -2,6 +2,9 @@ name: FFXIV
 game: FFXIV New Character
 FFXIV New Character:
   starting_class: marauder
+  job_preset: all
+  include_jobs: []
+  exclude_jobs: []
   fates_per_zone: 3
   synced_duties: false
   crafting: true
@@ -18,6 +21,7 @@ FFXIV New Character:
   optional_duty_preset: none
   extreme_duties: false
   savage_duties: false
+  ultimate_duties: false
   include_optional_duties: []
   exclude_optional_duties: []
   extra_dungeons: 0

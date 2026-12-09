@@ -36,6 +36,7 @@ internal sealed record Seed(int Schema, long Goal, bool SyncedDuties, Check[] Ch
 {
     public Dictionary<long, string>? TrapMessages { get; init; }
     public Dictionary<string, JobCapRule>? JobCapRules { get; init; }
+    public string[]? AllowedJobs { get; init; }
 }
 
 internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap, int LevelsPerItem = 5)
@@ -105,8 +106,12 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     public string StartingClass => Seed?.StartingClass ?? "MRD";
     public int StartingCap => JobCap(StartingClass);
 
-    public string JobTrack(string job) => Seed?.JobAliases?.GetValueOrDefault(job)
-        ?? (HasJobTrack(job) ? job : BaseClassByUpgrade.GetValueOrDefault(job, job));
+    public bool IsJobAllowed(string job) => Seed?.AllowedJobs?.Contains(job) ?? true;
+
+    public string JobTrack(string job) => IsJobAllowed(job)
+        ? Seed?.JobAliases?.GetValueOrDefault(job)
+          ?? (HasJobTrack(job) ? job : BaseClassByUpgrade.GetValueOrDefault(job, job))
+        : job;
 
     public bool HasJobTrack(string job) => Seed is { } seed && (job == seed.StartingClass ||
         seed.JobCapRules?.ContainsKey(job) == true || seed.JobCapItems?.ContainsKey(job) == true);

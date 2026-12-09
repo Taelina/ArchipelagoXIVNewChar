@@ -79,6 +79,21 @@ Each class opens its starting capital and first questing zone and starts with a 
 
 ARR classes and their upgrades share one cap. The Archipelago items and in-game tracker show the full family, such as `ACN / SMN / SCH +5 Levels` and `ROG / NIN +5 Levels`. If your YAML names individual cap items in starting inventory or plando, use the new names.
 
+### Job selection
+
+Use `job_preset` to choose `all` (the default), `tank_only`, `healer_only`, `melee_dps_only`, `magic_dps_only`, or `physical_ranged_dps_only`. A role preset filters regular combat jobs. Crafting, gathering, and fishing keep their own toggles. Limited jobs require `job_preset: all` and their own opt-ins.
+
+Use `include_jobs` as an explicit allowlist across combat and production, or leave it empty to allow every job covered by your settings. Use `exclude_jobs` to remove individual jobs. Both lists accept class and job abbreviations, such as `ACN`, `SCH`, and `MIN`, and exclusions take precedence. Listing a base class includes its eligible upgrades. Excluding a base class removes its whole family. Each retained upgrade still uses its shared base-class cap and must meet its native unlock requirements.
+
+```yaml
+FFXIV New Character:
+  starting_class: arcanist
+  job_preset: healer_only
+  include_jobs: [SCH, MIN]
+```
+
+This seed starts as Arcanist, keeps Scholar and Miner, and leaves Summoner out. The starting class must have an eligible upgrade in your selection. Incompatible combinations produce a generation error.
+
 ## ARR overworld
 
 The full ARR goals include all 17 field zones and the 25 base-game main Aetherytes. The pre-Heavensward goal adds the Gold Saucer and Wolves' Den Pier Aetherytes and the three original housing ward entrance quests. Housing districts have Aethernet shards. The attunement checks cover main teleport crystals. The short prototype applies the same quota to its smaller set of field zones.
@@ -140,7 +155,7 @@ Dawntrail's recipe and gathering exports use the item introduction patch when a 
 
 `optional_duty_preset` accepts `none` (the default), `dungeons`, `trials`, `raids`, or `all`. Use the include and exclude lists to change individual selections. Exclusion takes precedence. The Ultima Weapon cutoff allows the six optional dungeons available before the story ends. The pre-Heavensward cutoff makes the rest of the optional ARR catalog eligible. See the [ARR catalog](ffxiv_new_char/optional_duties.py), [Heavensward catalog](ffxiv_new_char/heavensward.py), [Stormblood catalog](ffxiv_new_char/stormblood.py), [Shadowbringers catalog](ffxiv_new_char/shadowbringers.py), [Endwalker catalog](ffxiv_new_char/endwalker.py), and [Dawntrail catalog](ffxiv_new_char/dawntrail.py).
 
-`extreme_duties` and `savage_duties` both default to `false`. A disabled category stays out of the seed even with the `all` preset or an explicit include. Set either option to `true` to add its eligible duties, even with the `none` preset. Extreme includes The Minstrel’s Ballad trials. Savage includes Savage raids and Criterion Savage. Use the exclusion list to skip individual duties from an enabled category. Generate a new seed to apply these settings.
+`extreme_duties`, `savage_duties`, and `ultimate_duties` each default to `false`. A disabled category stays out of the seed even with the `all` preset or an explicit include. Set an option to `true` to add its eligible duties, even with the `none` preset. Extreme includes The Minstrel’s Ballad trials. Savage includes Savage raids and Criterion Savage. Ultimates still require any Savage clears the game uses to unlock them. Use the exclusion list to skip individual duties from an enabled category. Generate a new seed to apply these settings.
 
 ```yaml
 FFXIV New Character:
@@ -148,6 +163,7 @@ FFXIV New Character:
   optional_duty_preset: dungeons
   extreme_duties: false
   savage_duties: false
+  ultimate_duties: false
   include_optional_duties:
     - Battle on the Big Bridge
     - The Final Coil of Bahamut - Turn 4

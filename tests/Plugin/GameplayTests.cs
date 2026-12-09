@@ -12,6 +12,26 @@ public sealed class GameplayTests
         new(id, $"Check {id}", kind, "Limsa Lominsa", 1, job, items ?? [], checks ?? []);
 
     [Fact]
+    public async Task ExcludedUpgradesCannotUseAnAllowedBaseClassCap()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        var fate = Check(1, "fate");
+        await room.Seed(tracker, [fate], allowedJobs: ["MRD"]);
+        Assert.Equal(5, tracker.JobCap("MRD"));
+        Assert.Null(game.Plugin.ReportBlocker(fate));
+        Assert.Equal("MRD", tracker.JobFamilyLabel("MRD"));
+
+        game.Job = 2; // Warrior
+        game.Config.ValidateLevel = false;
+        Assert.Equal("WAR", game.Plugin.ActiveJobTrack);
+        Assert.Equal(0, tracker.JobCap("WAR"));
+        Assert.Equal("WAR is locked in this seed.", game.Plugin.ReportBlocker(fate));
+        Assert.Empty(game.Plugin.DoableChecks());
+    }
+
+    [Fact]
     public async Task PersistentUnlocksWaitForSeedGatesAndCreditQuestAliases()
     {
         using var game = new PluginHarness();

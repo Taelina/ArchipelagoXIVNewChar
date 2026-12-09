@@ -106,7 +106,8 @@ try {
 - Bare remote addresses use secure WebSockets by default. Hosted room links resolve the server and web tracker.
 - See items sent and received in the PvP Team chat log and diagnostics in /xllog.
 - Toggle crafting, gathering, and fishing independently. Spare rewards are cosmetic traps.
-- Extreme and Savage duties are separate YAML opt-ins and are off by default.
+- Extreme, Savage, and Ultimate duties are separate YAML opt-ins and are off by default.
+- Choose a combat role preset or customize the job pool with class/job inclusion and exclusion lists.
 - The trap pool contains 26 FFXIV memes. The popup varies in size and position.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.

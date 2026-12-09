@@ -93,14 +93,14 @@ def add_quests(checks, story, company, fishing, route, opening_only=False, blue_
         track = q.get("track")
         variant = q.get("class_route")
         jobs = q.get("jobs", ())
-        if track in disabled_jobs or (jobs and disabled_jobs.issuperset(jobs)):
+        if track in disabled_jobs or q.get("job") in disabled_jobs or (jobs and disabled_jobs.issuperset(jobs)):
             continue
         # Faculty finales marked fishing_required need all their preceding production lines.
         if q.get("fishing_required") and (not fishing or disabled_jobs.intersection(jobs)):
             continue
-        if not beastmaster and (track == "BST" or q["id"] == 71026):
+        if (not beastmaster or "BST" in disabled_jobs) and (track == "BST" or q["id"] == 71026):
             continue
-        if not blue_mage and (track == "BLU" or q["id"] == 68728):
+        if (not blue_mage or "BLU" in disabled_jobs) and (track == "BLU" or q["id"] == 68728):
             continue
         if (q["id"] in excluded or q["story"] > story
                 or q.get("opening") and route.intro not in q["opening"]
@@ -166,7 +166,7 @@ def add_quests(checks, story, company, fishing, route, opening_only=False, blue_
         else:
             check["checks"].extend(previous)
         if extra_any := q.get("extra_any"):
-            check["any_checks"] = [ids[parent] for parent in extra_any]
+            check["any_checks"] = [ids[parent] for parent in extra_any if parent in ids]
         if titan_hard is not None and (quest_id == 65899 or 66241 in q["previous"]):
             check["checks"].append(titan_hard)
         if quest_id == route.envoy:

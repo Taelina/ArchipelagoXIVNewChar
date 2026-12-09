@@ -25,7 +25,9 @@ from .heavensward import (
 from .overworld import MAX_FATES, fate_checks
 from .optional_duties import LEVELING_DUNGEONS, OPTIONAL_DUTIES, OPTIONAL_DUTY_NAMES, OPTIONAL_PRESETS
 from .production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS, production_checks
-from .quest_catalog import CRAFTING_JOBS, GATHERING_JOBS, GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id
+from .quest_catalog import (
+    CLASS_UPGRADES, CRAFTING_JOBS, GATHERING_JOBS, GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id,
+)
 from .shadowbringers import (
     LUNAR_IFRIT_QUEST, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_JOB_START, SHB_JOB_UNLOCK_QUEST,
     SHB_OPTIONAL_DUNGEONS, SHB_OPTIONAL_DUTIES, SHB_OPTIONAL_RAIDS, SHB_OPTIONAL_TRIALS,
@@ -40,6 +42,14 @@ from .stormblood import (
 STANDALONE_JOB_START = HW_JOB_START | SB_JOB_START | SHB_JOB_START | EW_JOB_START | DT_JOB_START | {"BST": 1}
 STANDALONE_JOB_QUESTS = HW_JOB_UNLOCK_QUEST | SB_JOB_UNLOCK_QUEST | SHB_JOB_UNLOCK_QUEST | EW_JOB_UNLOCK_QUEST | DT_JOB_UNLOCK_QUEST | {"BST": 71026}
 STANDALONE_JOB_ITEM_GATES = STANDALONE_JOB_QUESTS | {"BLU": BLUE_MAGE_AVAILABLE_QUEST, "BST": 70058}
+PRODUCTION_JOBS = CRAFTING_JOBS | GATHERING_JOBS | {"FSH"}
+JOB_PRESETS = {
+    "tank_only": frozenset(("PLD", "WAR", "DRK", "GNB")),
+    "healer_only": frozenset(("WHM", "SCH", "AST", "SGE")),
+    "melee_dps_only": frozenset(("MNK", "DRG", "NIN", "SAM", "RPR", "VPR")),
+    "magic_dps_only": frozenset(("BLM", "SMN", "RDM", "PCT")),
+    "physical_ranged_dps_only": frozenset(("BRD", "MCH", "DNC")),
+}
 
 
 class StartingClass(Choice):
@@ -54,6 +64,33 @@ class StartingClass(Choice):
     option_pugilist = 6
     option_thaumaturge = 7
     default = 0
+
+
+class JobPreset(Choice):
+    """Restrict combat jobs to a role. Production jobs keep their own settings."""
+    display_name = "Job Preset"
+    option_all = 0
+    option_tank_only = 1
+    option_healer_only = 2
+    option_melee_dps_only = 3
+    option_magic_dps_only = 4
+    option_physical_ranged_dps_only = 5
+    default = 0
+
+
+class JobList(OptionSet):
+    valid_keys = frozenset(job.lower() for job in JOB_ALIASES)
+    valid_keys_casefold = True
+
+
+class IncludeJobs(JobList):
+    """Allow only the listed class or job abbreviations. An empty list allows all jobs in the preset."""
+    display_name = "Include Jobs"
+
+
+class ExcludeJobs(JobList):
+    """Remove the listed classes or jobs. A base class excludes its whole family."""
+    display_name = "Exclude Jobs"
 
 
 class FatesPerZone(Range):
@@ -202,6 +239,11 @@ class SavageDuties(Toggle):
     display_name = "Savage Duties"
 
 
+class UltimateDuties(Toggle):
+    """Add eligible Ultimate duties regardless of optional duty preset. Native unlock requirements still apply."""
+    display_name = "Ultimate Duties"
+
+
 class OptionalDutyNames(OptionSet):
     """Exact Duty Finder titles. Includes respect difficulty toggles and excludes take precedence."""
     valid_keys = frozenset(OPTIONAL_DUTY_NAMES) | {
@@ -220,6 +262,9 @@ class ExcludeOptionalDuties(OptionalDutyNames):
 @dataclass
 class FFXIVOptions(PerGameCommonOptions):
     starting_class: StartingClass
+    job_preset: JobPreset
+    include_jobs: IncludeJobs
+    exclude_jobs: ExcludeJobs
     fates_per_zone: FatesPerZone
     synced_duties: SyncedDuties
     extra_dungeons: ExtraDungeons
@@ -240,6 +285,7 @@ class FFXIVOptions(PerGameCommonOptions):
     optional_duty_preset: OptionalDutyPreset
     extreme_duties: ExtremeDuties
     savage_duties: SavageDuties
+    ultimate_duties: UltimateDuties
     include_optional_duties: IncludeOptionalDuties
     exclude_optional_duties: ExcludeOptionalDuties
 
@@ -278,11 +324,33 @@ class FFXIVWorld(World):
                                        dawntrail=story >= 11, post_dt=story >= 12)
     }
 
+    def select_jobs(self):
+        include = {job.upper() for job in self.options.include_jobs.value}
+        exclude = {job.upper() for job in self.options.exclude_jobs.value}
+        jobs = JOB_ALIASES.keys() - CLASS_UPGRADES.keys()
+        if include:
+            jobs = {job for job in jobs if job in include or JOB_ALIASES[job] in include}
+        if self.options.job_preset.current_key != "all":
+            jobs &= JOB_PRESETS[self.options.job_preset.current_key] | PRODUCTION_JOBS
+        jobs = {job for job in jobs if job not in exclude and JOB_ALIASES[job] not in exclude}
+        for enabled, group in (
+            (self.options.crafting.value, CRAFTING_JOBS), (self.options.gathering.value, GATHERING_JOBS),
+            (self.options.fishing.value, {"FSH"}), (self.options.blue_mage.value, {"BLU"}),
+            (self.options.beastmaster.value, {"BST"}),
+        ):
+            if not enabled:
+                jobs.difference_update(group)
+        return jobs | {JOB_ALIASES[job] for job in jobs}
+
     def create_regions(self):
         menu = Region("Menu", self.player, self.multiworld)
         self.multiworld.regions.append(menu)
         prototype = self.options.goal == ArrGoal.option_prototype
         self.route = START_ROUTES[self.options.starting_class.current_key]
+        self.enabled_jobs = self.select_jobs()
+        if self.route.job not in self.enabled_jobs:
+            raise OptionError(f"{self.player_name}: starting_class {self.options.starting_class.current_key} "
+                              "must be enabled by job_preset, include_jobs, and exclude_jobs.")
         self.armory = quest_check_id(self.route.armory)
         self.envoy = quest_check_id(self.route.envoy)
         story = max(1, self.options.goal.value)
@@ -312,6 +380,8 @@ class FFXIVWorld(World):
                 return bool(self.options.extreme_duties.value)
             if " (Savage)" in title:
                 return bool(self.options.savage_duties.value)
+            if title.endswith(" (Ultimate)"):
+                return bool(self.options.ultimate_duties.value)
             return in_preset or title in includes
 
         optional = {duty for title, duty in OPTIONAL_DUTY_NAMES.items()
@@ -384,11 +454,10 @@ class FFXIVWorld(World):
                          HADES_GOAL, quest_check_id(LUNAR_IFRIT_QUEST),
                          quest_check_id(ZENOS_QUEST), quest_check_id(COLIBRI_QUEST),
                          QUEEN_GOAL, quest_check_id(THRALL_QUEST))[story - 1]
-        disabled_jobs = set()
-        if not self.options.crafting.value:
-            disabled_jobs.update(CRAFTING_JOBS)
-        if not self.options.gathering.value:
-            disabled_jobs.update(GATHERING_JOBS)
+        disabled_jobs = JOB_ALIASES.keys() - self.enabled_jobs
+        if "MRD" in disabled_jobs:
+            # The legacy ARR Marauder rows also exist outside the quest catalog.
+            self.checks = [check for check in self.checks if check["id"] not in (BASE_ID + 3, BASE_ID + 4)]
         add_quests(self.checks, story, self.options.grand_company.value, bool(self.options.fishing.value),
                    self.route, opening_only=prototype, blue_mage=bool(self.options.blue_mage.value),
                    beastmaster=bool(self.options.beastmaster.value), disabled_jobs=disabled_jobs)
@@ -399,7 +468,7 @@ class FFXIVWorld(World):
         if self.route.capital != GUILDS["CUL"]:
             salt["checks"].append(self.envoy)
         self.production_permits = set()
-        if not prototype or not self.options.crafting.value or self.options.crafting_checks.value == 0:
+        if not prototype or "CUL" not in self.enabled_jobs or self.options.crafting_checks.value == 0:
             self.checks.remove(salt)
         if not prototype:
             self.add_production_checks(salt, story)
@@ -479,7 +548,7 @@ class FFXIVWorld(World):
                                               endwalker=story >= 9, post_ew=story >= 10,
                                        dawntrail=story >= 11, post_dt=story >= 12)]
         for kind, count in counts.items():
-            available = [check for check in candidates if check["kind"] == kind]
+            available = [check for check in candidates if check["kind"] == kind and check["job"] in self.enabled_jobs]
             selected = available if count == -1 or count >= len(available) else self.random.sample(available, count)
             for check in selected:
                 permit = None
@@ -628,7 +697,9 @@ class FFXIVWorld(World):
                       **({"maximum_cap": self.job_caps[job]} if job in ("BLU", "BST") else {})}
                 for job, item in self.job_items.items()
             },
-            "job_aliases": {job: track for job, track in JOB_ALIASES.items() if track in self.job_items},
+            "job_aliases": {job: track for job, track in JOB_ALIASES.items()
+                            if track in self.job_items and job in self.enabled_jobs},
+            "allowed_jobs": sorted(job for job in self.enabled_jobs if JOB_ALIASES[job] in self.job_items),
             "starting_class": self.route.job,
             "starting_regions": sorted(self.route.open_regions),
             "cap_item": self.job_items[self.route.job],

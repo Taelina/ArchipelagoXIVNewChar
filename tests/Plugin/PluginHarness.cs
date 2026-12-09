@@ -213,7 +213,7 @@ internal sealed class RoomServer : IAsyncDisposable
 
     public async Task Seed(Tracker tracker, Check[] checks, bool synced = true, long[]? received = null,
         int schema = 1, ulong character = 42, string firstClass = "MRD", long[]? missing = null,
-        bool viaRoomPage = false, bool advertisePlayers = false)
+        bool viaRoomPage = false, bool advertisePlayers = false, string[]? allowedJobs = null)
     {
         await Connect(tracker, character, firstClass, viaRoomPage: viaRoomPage);
         var json = JsonSerializer.Serialize(new
@@ -231,7 +231,7 @@ internal sealed class RoomServer : IAsyncDisposable
             } : null,
             slot_data = new
             {
-                schema, goal = 99999, synced_duties = synced, checks,
+                schema, goal = 99999, synced_duties = synced, checks, allowed_jobs = allowedJobs,
                 items = new Dictionary<long, string>
                 {
                     [10] = "Marauder cap", [11] = "Culinarian cap", [20] = "Zone key",
