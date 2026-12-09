@@ -4,17 +4,17 @@
     "Name": "ArchipelagoXIVNewChar",
     "Description": "Play A Realm Reborn through Dawntrail in an Archipelago multiworld.",
     "InternalName": "ArchipelagoXIVNewChar",
-    "AssemblyVersion": "0.19.9.0",
-    "TestingAssemblyVersion": "0.19.9.0",
+    "AssemblyVersion": "0.19.10.0",
+    "TestingAssemblyVersion": "0.19.10.0",
     "RepoUrl": "https://github.com/Taelina/ArchipelagoXIVNewChar",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "Punchline": "Play FFXIV in an Archipelago multiworld.",
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.9/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.9/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.9/latest.zip",
-    "LastUpdate": "1796848361"
+    "DownloadLinkInstall": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.10/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.10/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Taelina/ArchipelagoXIVNewChar/releases/download/V0.19.10/latest.zip",
+    "LastUpdate": "1796848947"
   }
 ]
