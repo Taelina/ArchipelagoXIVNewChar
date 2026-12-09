@@ -197,12 +197,13 @@ internal sealed class MainWindow : Window
         var checks = plugin.DoableChecks()
             .Select(check => (Name: tracker.LocationName(check), Check: check))
             .Where(entry => checkFilter.Length == 0 || MatchesFilter(entry.Name) ||
-                MatchesFilter(entry.Check.Zone) || MatchesFilter(tracker.JobLabel(entry.Check)))
+                MatchesFilter(entry.Check.Zone) || MatchesFilter(tracker.JobLabel(entry.Check)) ||
+                MatchesFilter(CheckCategory(entry.Check)))
             .ToArray();
         if (checks.Length == 0)
         {
             ImGui.TextWrapped(checkFilter.Length == 0
-                ? "No checks available on this job at your current level."
+                ? "No checks available yet."
                 : "No available checks match your search.");
             return;
         }
@@ -213,18 +214,39 @@ internal sealed class MainWindow : Window
         ImGui.TableSetupColumn("Location", ImGuiTableColumnFlags.WidthStretch, 1);
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableHeadersRow();
-        foreach (var (name, check) in checks)
+        foreach (var category in checks.GroupBy(entry => CheckCategory(entry.Check))
+                     .OrderBy(group => group.Key == "MSQ" ? 0 : group.Key == "Job quests" ? 1 : 2))
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            DrawCheckIcon(check.Kind);
-            ImGui.SameLine();
-            WrappedText(name);
-            ImGui.TableNextColumn();
-            WrappedText(check.Zone);
+            ImGui.TextColored(Accent, category.Key);
+            foreach (var (name, check) in category)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                DrawCheckIcon(check.Kind);
+                ImGui.SameLine();
+                WrappedText(name);
+                ImGui.TableNextColumn();
+                WrappedText(check.Zone);
+                if (category.Key == "Job quests")
+                    ImGui.TextDisabled($"{check.JobLabel} · Lv. {check.Level}");
+            }
         }
         ImGui.EndTable();
     }
+
+    private static string CheckCategory(Check check) => check.Kind switch
+    {
+        "quest" => check.ActiveJobs is { Length: > 0 } ? "Job quests" : "MSQ",
+        "attunement" => "Aetherytes",
+        "fate" => "FATEs",
+        "boss" or "duty_access" => "Duties",
+        "craft" => "Crafting",
+        "gather" => "Gathering",
+        "fish" => "Fishing",
+        _ => "Other",
+    };
 
     private static void DrawCheckIcon(string kind)
     {
@@ -235,15 +257,31 @@ internal sealed class MainWindow : Window
         var color = ImGui.GetColorU32(kind is "quest" or "fate" ? Gold : Accent);
         switch (kind)
         {
-            case "fate":
             case "boss":
+                var bone = ImGui.GetColorU32(new Vector4(.89f, .91f, .94f, 1));
+                var hollow = ImGui.GetColorU32(new Vector4(.08f, .12f, .16f, 1));
+                line.AddCircleFilled(center - new Vector2(0, half * .16f), half, bone);
+                line.AddRectFilled(center + new Vector2(-half * .61f, 0), center + new Vector2(half * .61f, half), bone);
+                line.AddCircleFilled(center - new Vector2(half * .4f, half * .08f), half * .24f, hollow);
+                line.AddCircleFilled(center + new Vector2(half * .4f, -half * .08f), half * .24f, hollow);
+                line.AddLine(center + new Vector2(0, half * .66f), center + new Vector2(0, half), hollow);
+                break;
+            case "fate":
                 line.AddLine(center - new Vector2(half), center + new Vector2(half), color, 1.8f);
                 line.AddLine(center + new Vector2(-half, half), center + new Vector2(half, -half), color, 1.8f);
+                line.AddLine(center + new Vector2(-half, half * .25f), center + new Vector2(-half * .25f, half), color);
+                line.AddLine(center + new Vector2(half, half * .25f), center + new Vector2(half * .25f, half), color);
                 break;
             case "quest":
                 line.AddCircle(center, half, color, 12, 1.5f);
                 line.AddLine(center - new Vector2(0, half * .5f), center, color, 1.5f);
                 line.AddCircleFilled(center + new Vector2(0, half * .48f), 1, color);
+                break;
+            case "attunement":
+                line.AddQuadFilled(center - new Vector2(0, half * 1.35f), center + new Vector2(half * .65f, 0),
+                    center + new Vector2(0, half * .62f), center - new Vector2(half * .65f, 0), color);
+                line.AddLine(center + new Vector2(-half, half * .22f), center + new Vector2(0, half * 1.19f), color, 1.5f);
+                line.AddLine(center + new Vector2(0, half * 1.19f), center + new Vector2(half, half * .22f), color, 1.5f);
                 break;
             default:
                 line.AddQuadFilled(center - new Vector2(0, half), center + new Vector2(half, 0),

@@ -285,8 +285,7 @@ public sealed class Plugin : IDalamudPlugin
         var job = Job;
         var track = ActiveJobTrack;
         var level = Level;
-        if (Configuration.ValidateLevel && level > Tracker.JobCap(track))
-            yield break;
+        var overCap = Configuration.ValidateLevel && level > Tracker.JobCap(track);
 
         foreach (var check in seed.Checks)
         {
@@ -298,7 +297,10 @@ public sealed class Plugin : IDalamudPlugin
                 _ => false,
             };
             if (!supported || Tracker.IsChecked(check.Id) || Tracker.IsPending(check.Id) ||
-                check.Level > level || !check.MatchesJob(job, track) || Tracker.Blocker(check) != null)
+                Tracker.Blocker(check) != null)
+                continue;
+            // Quest credit uses persistent completion and seed gates, even after changing jobs.
+            if (check.Kind != "quest" && (overCap || check.Level > level || !check.MatchesJob(job, track)))
                 continue;
             if (seed.Regions?.TryGetValue(check.Zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
                 continue;

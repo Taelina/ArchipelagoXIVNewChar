@@ -122,19 +122,21 @@ public sealed class WindowTests
              new(6, "Unsupported", "unknown", zone, 1, "MRD", [], []),
              new(7, "FATE hook unavailable", "fate", zone, 1, "MRD", [], []),
              new(8, "Sastasha", "boss", "Sastasha", 1, "MRD", [21], [], DutyId: 4),
-             new(9, "Remote zone", "quest", "Middle La Noscea", 1, "MRD", [], [])]);
-        Assert.Equal(new long[] { 1, 9 }, game.Plugin.DoableChecks().Select(check => check.Id));
+             new(9, "Remote zone", "quest", "Middle La Noscea", 1, "MRD", [], []),
+             new Check(10, "Culinarian quest", "quest", zone, 1, "CUL", [], []) { ActiveJobs = ["CUL"] }],
+            received: [11]);
+        Assert.Equal(new long[] { 1, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
         tracker.Report(tracker.Seed!.Checks[0], game.Character);
-        Assert.Equal(9, Assert.Single(game.Plugin.DoableChecks()).Id);
-        await room.Items(20, 21);
+        Assert.Equal(new long[] { 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        await room.Items(11, 20, 21);
         await room.Pump(tracker, () => tracker.HasItem(21));
-        Assert.Equal(new long[] { 2, 4, 8, 9 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 2, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
         var boss = tracker.Seed.Checks.Single(check => check.Id == 8);
         Assert.Equal("Report from Sastasha.", game.Plugin.ReportBlocker(boss));
         game.Level = 6;
-        Assert.Empty(game.Plugin.DoableChecks());
+        Assert.Equal(new long[] { 2, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
         game.Config.ValidateLevel = false;
-        Assert.Equal(new long[] { 2, 4, 8, 9 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 2, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
         game.Character = 43;
         Assert.Empty(game.Plugin.DoableChecks());
     }
