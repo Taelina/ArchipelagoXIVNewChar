@@ -260,12 +260,14 @@ public sealed class Plugin : IDalamudPlugin
             Log.Information("{Message}", message);
     }
 
-    private static void WriteUnlockChat(string message) =>
+    private static void WriteUnlockChat(ItemChatMessage message) =>
         Chat.Print(new XivChatEntry
         {
             Type = XivChatType.PvPTeam,
-            Name = new SeStringBuilder().AddText("Archipelago").Build(),
-            Message = new SeStringBuilder().AddText(message).Build(),
+            Name = new SeStringBuilder().AddUiForeground("◆ Archipelago", 39).Build(),
+            Message = new SeStringBuilder().AddUiForeground(message.Player, 39)
+                .AddText(message.Action).AddUiForeground(message.Item, message.IsLevelCap ? (ushort)63 : (ushort)69)
+                .AddText(message.Other ?? "").Build(),
         });
 
     private static bool IsQuestCompleted(uint id) =>

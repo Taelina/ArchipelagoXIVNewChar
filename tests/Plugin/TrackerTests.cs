@@ -35,6 +35,11 @@ public sealed class TrackerTests
         await room.Pump(tracker, () => game.ChatLines.Count >= 3);
         Assert.Equal(new[] { "Marauder got their Marauder cap", "Marauder received Meme trap from Miner",
             "Marauder sent Silver Key to Miner" }, game.ChatLines.Select(line => line.Message.TextValue));
+        Assert.All(game.ChatLines, line => Assert.Contains("◆ Archipelago", line.Name.TextValue));
+        Assert.Contains(game.ChatLines[0].Message.Payloads,
+            payload => payload is Dalamud.Game.Text.SeStringHandling.Payloads.UIForegroundPayload { ColorKey: 63 });
+        Assert.Contains(game.ChatLines[2].Message.Payloads,
+            payload => payload is Dalamud.Game.Text.SeStringHandling.Payloads.UIForegroundPayload { ColorKey: 69 });
     }
 
     [Theory]

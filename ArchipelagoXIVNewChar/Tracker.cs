@@ -46,8 +46,11 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
 internal sealed record RoomMember(int Team, int Slot, string Alias, string Name);
 internal sealed record RoomSlot(string Game, int Type);
 
+internal sealed record ItemChatMessage(string Player, string Action, string Item, string? Other = null,
+    bool IsLevelCap = false);
+
 internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null,
-    Action<string>? announceItem = null) : IDisposable
+    Action<ItemChatMessage>? announceItem = null) : IDisposable
 {
     private const string Game = "FFXIV New Character";
     private const long LegacyFillerItemId = 0xFF1404;
@@ -490,9 +493,11 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     {
         var player = PlayerName(connectedSlot);
         var name = ItemName(item);
-        announceItem?.Invoke(sender == connectedSlot ? $"{player} got their {name}"
-            : sender > 0 ? $"{player} received {name} from {PlayerName(sender)}"
-            : $"{player} received {name}");
+        var levelCap = Seed is { } seed && (seed.CapItem == item ||
+            seed.JobCapItems?.ContainsValue(item) == true ||
+            seed.JobCapRules?.Values.Any(rule => rule.Item == item) == true);
+        announceItem?.Invoke(new ItemChatMessage(player, sender == connectedSlot ? " got their " : " received ",
+            name, sender > 0 && sender != connectedSlot ? $" from {PlayerName(sender)}" : null, levelCap));
     }
 
     private void HandleItemSend(JsonElement packet)
@@ -521,7 +526,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     }
 
     private void AnnounceSend(int recipient, string item) =>
-        announceItem?.Invoke($"{PlayerName(connectedSlot)} sent {item} to {PlayerName(recipient)}");
+        announceItem?.Invoke(new ItemChatMessage(PlayerName(connectedSlot), " sent ", item,
+            $" to {PlayerName(recipient)}"));
 
     private static string StatusKey(RoomMember member) => $"_read_client_status_{member.Team}_{member.Slot}";
 

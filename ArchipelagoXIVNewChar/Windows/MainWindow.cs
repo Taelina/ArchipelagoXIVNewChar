@@ -9,6 +9,9 @@ namespace ArchipelagoXIVNewChar.Windows;
 internal sealed class MainWindow : Window
 {
     private static readonly Vector4 Accent = new(.28f, .84f, .75f, 1);
+    private static readonly Vector4 Gold = new(.95f, .73f, .39f, 1);
+    private static readonly Vector4 Edge = new(.29f, .37f, .46f, .85f);
+    private static readonly Vector4 Surface = new(.09f, .13f, .18f, .96f);
     private const ImGuiTableFlags ListFlags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH
         | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY;
     private readonly Plugin plugin;
@@ -19,12 +22,39 @@ internal sealed class MainWindow : Window
     public MainWindow(Plugin plugin) : base("Archipelago XIV###FFXIV Archipelago")
     {
         this.plugin = plugin;
-        Size = new Vector2(640, 500);
+        Size = new Vector2(720, 530);
         SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public override void PreDraw()
+    {
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(.047f, .067f, .094f, .96f));
+        ImGui.PushStyleColor(ImGuiCol.TitleBg, Surface);
+        ImGui.PushStyleColor(ImGuiCol.TitleBgActive, Surface);
+        ImGui.PushStyleColor(ImGuiCol.Border, Edge);
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.94f, .96f, .99f, 1));
+        ImGui.PushStyleColor(ImGuiCol.TextDisabled, new Vector4(.69f, .75f, .82f, 1));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16, 13));
+    }
+
+    public override void PostDraw()
+    {
+        ImGui.PopStyleVar(3);
+        ImGui.PopStyleColor(6);
     }
 
     public override void Draw()
     {
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, Surface);
+        ImGui.PushStyleColor(ImGuiCol.Tab, Surface);
+        ImGui.PushStyleColor(ImGuiCol.TabHovered, new Vector4(.12f, .32f, .33f, 1));
+        ImGui.PushStyleColor(ImGuiCol.TabActive, new Vector4(.12f, .28f, .29f, 1));
+        ImGui.PushStyleColor(ImGuiCol.TableHeaderBg, new Vector4(.10f, .16f, .22f, 1));
+        ImGui.PushStyleColor(ImGuiCol.TableRowBg, new Vector4(.075f, .11f, .15f, .90f));
+        ImGui.PushStyleColor(ImGuiCol.TableRowBgAlt, Surface);
+        ImGui.PushStyleColor(ImGuiCol.TableBorderLight, new Vector4(.22f, .29f, .36f, .65f));
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(9, 6));
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 5);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(9, 8));
@@ -40,6 +70,7 @@ internal sealed class MainWindow : Window
         finally
         {
             ImGui.PopStyleVar(4);
+            ImGui.PopStyleColor(8);
         }
     }
 
@@ -57,10 +88,10 @@ internal sealed class MainWindow : Window
             if (tracker.Status == "Connected")
             {
                 ImGui.PushStyleColor(ImGuiCol.Text, Accent);
-                WrappedText(config.Slot.Trim());
+                WrappedText("● Connected");
                 ImGui.PopStyleColor();
                 if (tracker.ConnectionAddress is { } endpoint)
-                    ImGui.TextDisabled(endpoint.Authority);
+                    ImGui.TextDisabled($"{config.Slot.Trim()} · {endpoint.Authority}");
             }
             else
                 WrappedText(tracker.Status);
@@ -142,7 +173,6 @@ internal sealed class MainWindow : Window
     {
         var tracker = plugin.Tracker;
         var completed = seed.Checks.Count(check => tracker.IsChecked(check.Id));
-        ImGui.TextColored(Accent, $"{completed} / {seed.Checks.Length} checks complete");
         var job = plugin.Job;
         if (job.Length != 0)
         {
@@ -152,8 +182,9 @@ internal sealed class MainWindow : Window
             var status = cap == 0 ? "Job locked" : family == job ? $"Cap {cap}" : $"{family} cap {cap}";
             ImGui.TextDisabled($"{job} Lv. {plugin.Level}   ·   {status}");
         }
+        ImGui.TextColored(Accent, $"{completed} / {seed.Checks.Length} checks complete");
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, Accent);
-        ImGui.ProgressBar(completed / (float)Math.Max(1, seed.Checks.Length), new Vector2(-1, 5), "");
+        ImGui.ProgressBar(completed / (float)Math.Max(1, seed.Checks.Length), new Vector2(-1, 7), "");
         ImGui.PopStyleColor();
 
         ImGui.SetNextItemWidth(-1);
@@ -186,11 +217,40 @@ internal sealed class MainWindow : Window
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
+            DrawCheckIcon(check.Kind);
+            ImGui.SameLine();
             WrappedText(name);
             ImGui.TableNextColumn();
             WrappedText(check.Zone);
         }
         ImGui.EndTable();
+    }
+
+    private static void DrawCheckIcon(string kind)
+    {
+        var height = ImGui.GetTextLineHeight();
+        var half = height * .32f;
+        var center = ImGui.GetCursorScreenPos() + new Vector2(height * .5f);
+        var line = ImGui.GetWindowDrawList();
+        var color = ImGui.GetColorU32(kind is "quest" or "fate" ? Gold : Accent);
+        switch (kind)
+        {
+            case "fate":
+            case "boss":
+                line.AddLine(center - new Vector2(half), center + new Vector2(half), color, 1.8f);
+                line.AddLine(center + new Vector2(-half, half), center + new Vector2(half, -half), color, 1.8f);
+                break;
+            case "quest":
+                line.AddCircle(center, half, color, 12, 1.5f);
+                line.AddLine(center - new Vector2(0, half * .5f), center, color, 1.5f);
+                line.AddCircleFilled(center + new Vector2(0, half * .48f), 1, color);
+                break;
+            default:
+                line.AddQuadFilled(center - new Vector2(0, half), center + new Vector2(half, 0),
+                    center + new Vector2(0, half), center - new Vector2(half, 0), color);
+                break;
+        }
+        ImGui.Dummy(new Vector2(height));
     }
 
     private bool MatchesFilter(string text) => text.Contains(checkFilter, StringComparison.OrdinalIgnoreCase);

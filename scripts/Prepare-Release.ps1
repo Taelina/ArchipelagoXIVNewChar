@@ -102,7 +102,7 @@ try {
 # $($manifest.Name) $version
 
 - Play A Realm Reborn through Dawntrail with a new character in an Archipelago multiworld.
-- Find doable checks, unlocks, and room progress in the redesigned /apxiv tracker.
+- Use the dark navy and teal /apxiv tracker with check icons and color-coded item messages.
 - Bare remote addresses use secure WebSockets by default. Hosted room links resolve the server and web tracker.
 - See items sent and received in the PvP Team chat log and diagnostics in /xllog.
 - Toggle crafting, gathering, and fishing independently. Spare rewards are cosmetic traps.
