@@ -122,12 +122,12 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
                 !check.Zone.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
                 !tracker.JobLabel(check).Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
-            ImGui.TextUnformatted(name);
+            ImGui.TextUnformatted($"{name} · {check.Zone}");
             any = true;
         }
         if (!any)
             ImGui.TextWrapped(checkFilter.Length == 0
-                ? "No checks available on this job in your current location."
+                ? "No checks available on this job at your current level."
                 : "No available checks match your search.");
     }
 }

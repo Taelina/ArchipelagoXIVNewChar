@@ -31,7 +31,7 @@ The person generating the multiworld needs to install the APWorld. Players joini
 
 1. Create a fresh FFXIV character with the starting class in your slot's YAML and log in.
 2. Open `/apxiv`, enter the server address or the hosted room page URL, your exact slot name, and the password if required. Click **Connect**. Bare remote addresses use `wss://` automatically, and loopback addresses use `ws://`. For a self-hosted remote server using plain WebSockets, enter its explicit `ws://` address. The first successful connection binds the slot to that character.
-3. Use the tracker to see which unsubmitted checks you can do on your current job and level in your current location. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
+3. Use the tracker to see which unsubmitted checks you can do at your current job and level across unlocked areas and duties. Each check lists where to go. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
 
 If connection fails, use the room's **Connect** host and port and the exact slot name. The status in `/apxiv` shows the current connection stage or refusal. Open `/xllog` for connection history, errors, and gameplay warnings. To see unlock receipts, enable **PvP Team** in your chat tab's log filters. Unlock messages appear only in your own chat log.
 

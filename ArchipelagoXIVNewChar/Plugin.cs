@@ -280,19 +280,27 @@ public sealed class Plugin : IDalamudPlugin
         if (Tracker.Seed is not { } seed || !Tracker.CanReport(Character))
             yield break;
 
+        var job = Job;
+        var track = ActiveJobTrack;
+        var level = Level;
+        if (Configuration.ValidateLevel && level > Tracker.JobCap(track))
+            yield break;
+
         foreach (var check in seed.Checks)
         {
             var supported = check.Kind switch
             {
                 "fate" => FateDetectionAvailable,
-                "boss" => !seed.SyncedDuties || gameplayChecks.HasDutySync,
                 "duty_access" => check.GameDuty != 0,
-                "quest" or "attunement" or "craft" or "gather" or "fish" => true,
+                "quest" or "attunement" or "boss" or "craft" or "gather" or "fish" => true,
                 _ => false,
             };
-            if (supported && !Tracker.IsChecked(check.Id) && !Tracker.IsPending(check.Id) &&
-                Tracker.Blocker(check) == null && ReportBlocker(check) == null)
-                yield return check;
+            if (!supported || Tracker.IsChecked(check.Id) || Tracker.IsPending(check.Id) ||
+                check.Level > level || !check.MatchesJob(job, track) || Tracker.Blocker(check) != null)
+                continue;
+            if (seed.Regions?.TryGetValue(check.Zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
+                continue;
+            yield return check;
         }
     }
 
