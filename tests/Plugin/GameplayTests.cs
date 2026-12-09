@@ -12,6 +12,83 @@ public sealed class GameplayTests
         new(id, $"Check {id}", kind, "Limsa Lominsa", 1, job, items ?? [], checks ?? []);
 
     [Fact]
+    public void RemovesServerBarEntryWhenPluginIsUnloaded()
+    {
+        var game = new PluginHarness();
+        game.Dispose();
+        Assert.True(game.ServerBarRemoved);
+    }
+
+    [Fact]
+    public async Task ServerBarShowsLocalChecksAndUpdatesWhenZoneAndLevelGatesChange()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        Assert.Contains("Offline", game.ServerBarText!.TextValue);
+        Assert.Contains(game.ServerBarText.Payloads, payload =>
+            payload is Dalamud.Game.Text.SeStringHandling.Payloads.IconPayload);
+        game.UnlockedJobLevels[3] = 5;
+        await room.Seed(tracker,
+            [Check(1, "quest") with { Name = "Local MSQ", QuestId = 301 },
+             Check(2, "craft", "CUL") with { Name = "Local recipe" },
+             Check(3, "quest") with { Name = "Gridania quest", Zone = "Gridania", QuestId = 302 }],
+            received: [11]);
+        game.Scan();
+        Assert.Contains("In logic", game.ServerBarText!.TextValue);
+        Assert.Contains("Local MSQ", game.ServerBarTooltip!.TextValue);
+        Assert.Contains("Local recipe  [CUL]", game.ServerBarTooltip.TextValue);
+        Assert.DoesNotContain("Gridania quest", game.ServerBarTooltip.TextValue);
+
+        game.Zone = "Gridania";
+        game.Territory = 132;
+        game.Scan();
+        Assert.Contains("Out of logic", game.ServerBarText.TextValue);
+        Assert.Contains("Gridania is locked", game.ServerBarTooltip!.TextValue);
+        await room.Items(11, 20);
+        await room.Pump(tracker, () => tracker.HasItem(20));
+        game.Scan();
+        Assert.Contains("In logic", game.ServerBarText!.TextValue);
+        Assert.Contains("Gridania quest", game.ServerBarTooltip!.TextValue);
+
+        game.Level = 6;
+        game.Scan();
+        Assert.Contains("Out of logic", game.ServerBarText!.TextValue);
+        game.Config.ValidateLevel = false;
+        game.Scan();
+        Assert.Contains("In logic", game.ServerBarText!.TextValue);
+        tracker.Report(tracker.Seed!.Checks[2], game.Character);
+        game.Scan();
+        Assert.Contains("No available checks here", game.ServerBarTooltip!.TextValue);
+    }
+
+    [Fact]
+    public async Task ServerBarChecksDutyUnlockAndSyncBeforeListingBosses()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Duty = 4;
+        game.Zone = "Sastasha";
+        await room.Seed(tracker,
+            [Check(1, "boss", items: [55]) with { Name = "Sastasha boss", Zone = "Sastasha", DutyId = 4 },
+             Check(2, "boss") with { Name = "Other duty boss", Zone = "Other duty", DutyId = 8 }]);
+        game.Scan();
+        Assert.Contains("Out of logic", game.ServerBarText!.TextValue);
+        Assert.Contains("Needs Item 55", game.ServerBarTooltip!.TextValue);
+        await room.Items(55);
+        await room.Pump(tracker, () => tracker.HasItem(55));
+        game.Scan();
+        Assert.Contains("requires a synced duty", game.ServerBarTooltip!.TextValue);
+        Assert.DoesNotContain("Sastasha boss", game.ServerBarTooltip.TextValue);
+        game.Synced = true;
+        game.Scan();
+        Assert.Contains("In logic", game.ServerBarText!.TextValue);
+        Assert.Contains("Sastasha boss", game.ServerBarTooltip!.TextValue);
+        Assert.DoesNotContain("Other duty boss", game.ServerBarTooltip.TextValue);
+    }
+
+    [Fact]
     public async Task ExcludedUpgradesCannotUseAnAllowedBaseClassCap()
     {
         using var game = new PluginHarness();

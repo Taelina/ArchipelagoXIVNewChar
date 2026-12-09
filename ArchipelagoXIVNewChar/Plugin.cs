@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using Dalamud.Game;
 using Dalamud.Game.Command;
+using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.Windowing;
@@ -35,12 +36,14 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] private static IGameInteropProvider Interop { get; set; } = null!;
     [PluginService] private static IPluginLog Log { get; set; } = null!;
     [PluginService] private static IObjectTable Objects { get; set; } = null!;
+    [PluginService] private static IDtrBar DtrBar { get; set; } = null!;
 
     private const string Command = "/apxiv";
     private readonly WindowSystem windows = new("FFXIV New Character");
     private readonly MainWindow main;
     private readonly GameplayChecks gameplayChecks;
     private readonly TrapMemeOverlay trapMemes;
+    private readonly IDtrBarEntry serverBar;
     private readonly Dictionary<string, Quest[]> quests = new();
     private readonly Dictionary<uint, (string Code, uint Parent)> jobs;
     private readonly Func<int> readLevel;
@@ -53,6 +56,8 @@ public sealed class Plugin : IDalamudPlugin
     private int previewTrapRequested;
     private bool previewTrapActive;
     private string? previousWarning;
+    private string? serverBarLabel;
+    private string? serverBarTooltip;
 
     internal Configuration Configuration { get; }
     internal Tracker Tracker { get; }
@@ -128,6 +133,8 @@ public sealed class Plugin : IDalamudPlugin
         gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log,
             attunement, dutyQueue);
         main = new MainWindow(this);
+        serverBar = DtrBar.Get("Archipelago XIV");
+        SetServerBar("Offline", "Open /apxiv to connect.");
         windows.AddWindow(main);
         Commands.AddHandler(Command, new CommandInfo((_, _) => main.Toggle())
         {
@@ -175,6 +182,8 @@ public sealed class Plugin : IDalamudPlugin
         }
         if (!Tracker.CanReport(Character))
         {
+            SetServerBar(Tracker.Active ? "Waiting" : "Offline",
+                Tracker.Active ? Tracker.Status : "Open /apxiv to connect.");
             if (!previewTrapActive)
                 trapMemes.Clear();
             previousWarning = null;
@@ -251,6 +260,71 @@ public sealed class Plugin : IDalamudPlugin
         if (warning != null && warning != previousWarning)
             Log.Warning("{Message}", warning);
         previousWarning = warning;
+        UpdateServerBar(seed, zone, dutyId);
+    }
+
+    private void UpdateServerBar(Seed seed, string zone, uint dutyId)
+    {
+        var job = Job;
+        var track = ActiveJobTrack;
+        var cap = Tracker.JobCap(track);
+        var level = Level;
+        var territory = ClientState.TerritoryType;
+        var duty = dutyId == 0 ? null : seed.Checks.FirstOrDefault(check =>
+            check.Kind == "boss" && check.GameDuty == dutyId);
+        var synced = dutyId == 0 || !seed.SyncedDuties || gameplayChecks.HasDutySync;
+        bool IsLocal(Check check) => dutyId != 0
+            ? check.Kind == "boss" && check.GameDuty == dutyId
+            : check.Kind != "boss" && (check.TerritoryId != 0 ? check.TerritoryId == territory : check.Zone == zone);
+
+        string? blocker = string.IsNullOrEmpty(job) || level == 0 ? "Waiting for your current job."
+            : !Tracker.IsJobAllowed(job) || cap == 0 ? $"{job} is locked in this seed."
+            : Configuration.ValidateLevel && level > cap ? $"{job} is over its level cap of {cap}."
+            : seed.Regions?.TryGetValue(zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey) ? $"{zone} is locked."
+            : null;
+        if (blocker == null && dutyId != 0)
+        {
+            blocker = duty == null ? "This duty is outside the seed."
+                : Tracker.Blocker(duty)
+                  ?? (!duty.MatchesJob(job, track) ? $"Requires {Tracker.JobLabel(duty)}."
+                      : Math.Min(level, cap) < duty.Level ? $"This duty requires level {duty.Level} and enough cap."
+                      : !synced ? "This seed requires a synced duty." : null);
+        }
+        else if (blocker == null && seed.StartingRegions is { Length: > 0 } startingRegions &&
+                 !startingRegions.Contains(zone) && seed.Regions?.ContainsKey(zone) != true &&
+                 !seed.Checks.Any(IsLocal))
+            blocker = "This area is outside the seed.";
+
+        var lines = new List<string> { zone.Length == 0 ? "Archipelago" : zone };
+        if (blocker != null)
+            lines.Add(blocker);
+        var local = synced ? DoableChecks().Where(entry => IsLocal(entry.Check)).ToArray() : [];
+        if (local.Length == 0)
+            lines.Add("No available checks here.");
+        else
+        {
+            const int limit = 8;
+            lines.Add("Available checks");
+            foreach (var (check, jobs) in local.Take(limit))
+                lines.Add($"{Tracker.LocationName(check)}  [{string.Join("/", jobs)}]");
+            if (local.Length > limit)
+                lines.Add($"+{local.Length - limit} more in /apxiv");
+        }
+        SetServerBar(blocker == null ? "In logic" : "Out of logic", string.Join('\n', lines));
+    }
+
+    private void SetServerBar(string label, string tooltip)
+    {
+        if (serverBarLabel != label)
+        {
+            serverBar.Text = new SeStringBuilder().AddIcon(BitmapFontIcon.OrangeDiamond).AddText($" {label}").Build();
+            serverBarLabel = label;
+        }
+        if (serverBarTooltip != tooltip)
+        {
+            serverBar.Tooltip = new SeStringBuilder().AddText(tooltip).Build();
+            serverBarTooltip = tooltip;
+        }
     }
 
     private static void WriteDiagnostic(string message, bool error)
@@ -357,6 +431,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= main.Toggle;
         PluginInterface.UiBuilder.OpenConfigUi -= main.Toggle;
         Commands.RemoveHandler(Command);
+        serverBar.Remove();
         windows.RemoveAllWindows();
         gameplayChecks.Dispose();
         trapMemes.Dispose();

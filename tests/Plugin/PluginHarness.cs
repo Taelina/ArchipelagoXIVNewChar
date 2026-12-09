@@ -5,7 +5,9 @@ using System.Text.Json;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.DutyState;
+using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -42,6 +44,9 @@ internal sealed class PluginHarness : IDisposable
     public bool Synced { get; set; }
     public DutyQueueSettings? Queue { get; set; }
     public int Saves { get; private set; }
+    public SeString? ServerBarText { get; private set; }
+    public SeString? ServerBarTooltip { get; private set; }
+    public bool ServerBarRemoved { get; private set; }
     public static RowRef<ContentFinderCondition> DutyRef(uint id) => new(null!, id, null);
 
     public PluginHarness(HttpMessageHandler? trapHandler = null, FileInfo? configFile = null)
@@ -57,6 +62,19 @@ internal sealed class PluginHarness : IDisposable
         }));
         DalamudFixture.SetService("Commands", Service<ICommandManager>((_, _) => true));
         DalamudFixture.SetService("Framework", Service<IFramework>());
+        var barEntry = Service<IDtrBarEntry>((name, args) =>
+        {
+            switch (name)
+            {
+                case "set_Text": ServerBarText = (SeString?)args[0]; break;
+                case "set_Tooltip": ServerBarTooltip = (SeString?)args[0]; break;
+                case "Remove": ServerBarRemoved = true; break;
+                default: throw new NotSupportedException(name);
+            }
+            return null;
+        });
+        DalamudFixture.SetService("DtrBar", Service<IDtrBar>((name, _) => name == "Get"
+            ? barEntry : throw new NotSupportedException(name)));
         DalamudFixture.SetService("ClientState", Service<IClientState>((name, _) => name switch
         {
             "get_IsLoggedIn" => Character != 0,
