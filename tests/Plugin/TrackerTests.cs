@@ -11,6 +11,32 @@ namespace ArchipelagoXIVNewChar;
 
 public sealed class TrackerTests
 {
+    [Fact]
+    public async Task AnnouncesBothDirectionsAndOnlyOneMessageForASelfSend()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker, [], advertisePlayers: true);
+        await room.Send("""
+            [{"cmd":"PrintJSON","type":"ItemSend","receiving":1,"item":{"item":10,"player":1,"location":101}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":1,"item":{"item":30,"player":2,"location":102}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":50,"player":1,"location":103}},
+             {"cmd":"PrintJSON","type":"ItemSend","receiving":2,"item":{"item":51,"player":3,"location":104}},
+             {"cmd":"ReceivedItems","index":0,"items":[{"item":10,"player":1},{"item":30,"player":2}]}]
+            """);
+        await room.Receive(tracker, "GetDataPackage"); // Initial FFXIV catalog.
+        var request = await room.Receive(tracker, "GetDataPackage");
+        Assert.Equal("Other Game", request.GetProperty("games")[0].GetString());
+        await room.Send("""
+            [{"cmd":"DataPackage","data":{"games":{"Other Game":{"item_name_to_id":{"Silver Key":50}}}}},
+             {"cmd":"ReceivedItems","index":0,"items":[{"item":10,"player":1},{"item":30,"player":2}]}]
+            """);
+        await room.Pump(tracker, () => game.ChatLines.Count >= 3);
+        Assert.Equal(new[] { "Marauder got their Marauder cap", "Marauder received Meme trap from Miner",
+            "Marauder sent Silver Key to Miner" }, game.ChatLines.Select(line => line.Message.TextValue));
+    }
+
     [Theory]
     [InlineData("PLD", "GLA", "GLA / PLD")]
     [InlineData("MNK", "PGL", "PGL / MNK")]

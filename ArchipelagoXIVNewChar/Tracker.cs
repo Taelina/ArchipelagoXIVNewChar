@@ -47,7 +47,7 @@ internal sealed record RoomMember(int Team, int Slot, string Alias, string Name)
 internal sealed record RoomSlot(string Game, int Type);
 
 internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null,
-    Action<string>? announceUnlocks = null) : IDisposable
+    Action<string>? announceItem = null) : IDisposable
 {
     private const string Game = "FFXIV New Character";
     private const long LegacyFillerItemId = 0xFF1404;
@@ -86,6 +86,10 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private RoomMember[] roomMembers = [];
     private Dictionary<int, RoomSlot> roomSlots = new();
     private readonly Dictionary<string, int> roomStatuses = new();
+    private readonly Dictionary<string, Dictionary<long, string>> otherItemNames = new();
+    private readonly Dictionary<string, List<(long Item, int Recipient)>> pendingSends = new();
+    private int connectedTeam;
+    private int connectedSlot;
 
     public Seed? Seed { get; private set; }
     public string Status { get; private set; } = "Disconnected";
@@ -223,6 +227,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         roomMembers = [];
         roomSlots.Clear();
         roomStatuses.Clear();
+        otherItemNames.Clear();
+        pendingSends.Clear();
         responseDeadline = null;
         connection = new ArchipelagoConnection(uri, hostedRoom);
         SetStatus(hostedRoom == null ? $"Connecting to {uri.Host}:{uri.Port}."
@@ -329,14 +335,32 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 password = "";
                 break;
             case "DataPackage":
-                if (packet.TryGetProperty("data", out var data) && data.TryGetProperty("games", out var games) &&
-                    games.TryGetProperty(Game, out var game))
+                if (packet.TryGetProperty("data", out var data) && data.TryGetProperty("games", out var games))
                 {
-                    if (game.TryGetProperty("item_name_to_id", out var items))
-                        itemNames = ReadNames(items);
-                    if (game.TryGetProperty("location_name_to_id", out var locationsByName))
-                        locationNames = ReadNames(locationsByName);
+                    foreach (var game in games.EnumerateObject())
+                    {
+                        if (game.Name == Game)
+                        {
+                            if (game.Value.TryGetProperty("item_name_to_id", out var items))
+                                itemNames = ReadNames(items);
+                            if (game.Value.TryGetProperty("location_name_to_id", out var locationsByName))
+                                locationNames = ReadNames(locationsByName);
+                        }
+                        else if (pendingSends.Remove(game.Name, out var sends))
+                        {
+                            var names = game.Value.TryGetProperty("item_name_to_id", out var items)
+                                ? ReadNames(items) : new Dictionary<long, string>();
+                            otherItemNames[game.Name] = names;
+                            foreach (var (item, recipient) in sends)
+                                AnnounceSend(recipient, names.GetValueOrDefault(item) ?? $"Item {item}");
+                        }
+                    }
                 }
+                break;
+            case "PrintJSON":
+                if (Seed != null && announceItem != null &&
+                    packet.TryGetProperty("type", out var messageType) && messageType.GetString() == "ItemSend")
+                    HandleItemSend(packet);
                 break;
             case "ConnectionRefused":
                 var reasons = packet.GetProperty("errors").EnumerateArray().Select(error => error.GetString() switch
@@ -393,6 +417,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 if (!configuration.PendingChecks.TryGetValue(key, out pending!))
                     configuration.PendingChecks[key] = pending = new HashSet<long>();
                 Seed = seed;
+                connectedTeam = packet.GetProperty("team").GetInt32();
+                connectedSlot = packet.GetProperty("slot").GetInt32();
                 jobFamilyLabels.Clear();
                 checksById = seed.Checks.ToDictionary(check => check.Id);
                 roomSlotKey = key;
@@ -433,16 +459,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                     var id = item.GetProperty("item").GetInt64();
                     received.Add(id);
                     itemCounts[id] = CountItem(id) + 1;
-                }
-                if (announceUnlocks != null && received.Count > previousCount)
-                {
-                    var unlocks = received.Skip(previousCount).Where(IsUnlock).ToArray();
-                    if (unlocks.Length > 0)
-                    {
-                        var names = string.Join(", ", unlocks.Take(4).Select(ItemName));
-                        var remaining = unlocks.Length > 4 ? $" and {unlocks.Length - 4} more" : "";
-                        announceUnlocks($"Received {names}{remaining}.");
-                    }
+                    if (announceItem != null && Seed != null && received.Count > previousCount)
+                        AnnounceReceipt(id, item.TryGetProperty("player", out var sender) ? sender.GetInt32() : 0);
                 }
                 break;
             case "RoomUpdate":
@@ -460,6 +478,50 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 break;
         }
     }
+
+    private string PlayerName(int id)
+    {
+        var member = roomMembers.FirstOrDefault(player => player.Team == connectedTeam && player.Slot == id);
+        return member is { Alias.Length: > 0 } ? member.Alias
+            : member?.Name ?? (id == connectedSlot ? slot : $"Slot {id}");
+    }
+
+    private void AnnounceReceipt(long item, int sender)
+    {
+        var player = PlayerName(connectedSlot);
+        var name = ItemName(item);
+        announceItem?.Invoke(sender == connectedSlot ? $"{player} got their {name}"
+            : sender > 0 ? $"{player} received {name} from {PlayerName(sender)}"
+            : $"{player} received {name}");
+    }
+
+    private void HandleItemSend(JsonElement packet)
+    {
+        var item = packet.GetProperty("item");
+        var recipient = packet.GetProperty("receiving").GetInt32();
+        // ReceivedItems is authoritative for incoming items, including self-sends.
+        if (recipient == connectedSlot || item.GetProperty("player").GetInt32() != connectedSlot)
+            return;
+
+        var id = item.GetProperty("item").GetInt64();
+        var game = roomSlots.GetValueOrDefault(recipient)?.Game;
+        if (game == Game)
+            AnnounceSend(recipient, ItemName(id));
+        else if (game == null)
+            AnnounceSend(recipient, $"Item {id}");
+        else if (otherItemNames.TryGetValue(game, out var names))
+            AnnounceSend(recipient, names.GetValueOrDefault(id) ?? $"Item {id}");
+        else if (pendingSends.TryGetValue(game, out var sends))
+            sends.Add((id, recipient));
+        else
+        {
+            pendingSends[game] = [(id, recipient)];
+            connection!.Send(new { cmd = "GetDataPackage", games = new[] { game } });
+        }
+    }
+
+    private void AnnounceSend(int recipient, string item) =>
+        announceItem?.Invoke($"{PlayerName(connectedSlot)} sent {item} to {PlayerName(recipient)}");
 
     private static string StatusKey(RoomMember member) => $"_read_client_status_{member.Team}_{member.Slot}";
 

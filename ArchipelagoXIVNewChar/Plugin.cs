@@ -264,7 +264,7 @@ public sealed class Plugin : IDalamudPlugin
         Chat.Print(new XivChatEntry
         {
             Type = XivChatType.PvPTeam,
-            Name = new SeStringBuilder().AddText("Archipelago Unlock").Build(),
+            Name = new SeStringBuilder().AddText("Archipelago").Build(),
             Message = new SeStringBuilder().AddText(message).Build(),
         });
 

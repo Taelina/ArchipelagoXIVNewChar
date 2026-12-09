@@ -49,9 +49,9 @@ public sealed class PluginLifecycleTests
         game.Config.ShowTrapImages = false;
         game.Tick();
         Assert.Equal("Meme", game.Toasts[1]);
-        var unlock = Assert.Single(game.ChatLines);
-        Assert.Equal(Dalamud.Game.Text.XivChatType.PvPTeam, unlock.Type);
-        Assert.Equal("Received Marauder cap.", unlock.Message.TextValue);
+        Assert.All(game.ChatLines, line => Assert.Equal(Dalamud.Game.Text.XivChatType.PvPTeam, line.Type));
+        Assert.Equal(new[] { "Player received Marauder cap", "Player received Sailor's Token", "Player received Meme trap" },
+            game.ChatLines.Select(line => line.Message.TextValue));
         Assert.Contains(("Information", "Meme"), game.Logs);
         Assert.Equal(1, handler.Requests);
         tracker.Disconnect();
