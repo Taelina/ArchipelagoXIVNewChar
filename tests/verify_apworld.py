@@ -71,13 +71,17 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="apxiv-verify-") as work:
         goals = args.goal or GOALS
-        cases = [(goal, True) for goal in goals]
-        cases.extend((goal, False) for goal in ("ultima_weapon", "pre_evercold") if goal in goals)
-        for goal, production in cases:
-            label = goal if production else f"{goal} (production disabled)"
-            case = Path(work) / (goal if production else f"{goal}-no-production")
+        cases = [(goal, True, False) for goal in goals]
+        cases.extend((goal, False, False) for goal in ("ultima_weapon", "pre_evercold") if goal in goals)
+        if "pre_heavensward" in goals:
+            cases.append(("pre_heavensward", True, True))
+        for goal, production, high_difficulty in cases:
+            variant = "extreme-and-savage" if high_difficulty else "default" if production else "no-production"
+            label = f"{goal} ({variant})"
+            case = Path(work) / f"{goal}-{variant}"
             players = case / "players"
             players.mkdir(parents=True)
+            difficulty_options = "  extreme_duties: true\n  savage_duties: true\n" if high_difficulty else ""
             (players / "slot.yaml").write_text(f"""name: FFXIV
 game: FFXIV New Character
 FFXIV New Character:
@@ -96,7 +100,7 @@ FFXIV New Character:
   recipe_level_unlocks: true
   gathering_target_unlocks: true
   optional_duty_preset: all
-""", encoding="utf-8")
+{difficulty_options}""", encoding="utf-8")
             seed_number = 2 if goal == "pre_heavensward" else 1
             sys.argv[1:] = ["--player_files_path", str(players), "--outputpath", str(case / "output"),
                             "--seed", str(seed_number)]
@@ -110,6 +114,11 @@ FFXIV New Character:
                 raise RuntimeError(f"{label}: generation produced no room archive")
             if not production and any(check["kind"] in PRODUCTION_KINDS for check in world.checks):
                 raise RuntimeError(f"{label}: generated disabled production checks")
+            extremes = {title for title in world.duty_unlocks
+                        if title.endswith(" (Extreme)") or title.startswith("The Minstrel's Ballad:")}
+            savages = {title for title in world.duty_unlocks if " (Savage)" in title}
+            if bool(extremes) != high_difficulty or bool(savages) != high_difficulty:
+                raise RuntimeError(f"{label}: unexpected Extreme or Savage duty selection")
             rewards = [location.item for location in world.locations.values()]
             if any(item.name == FILLER or not (item.advancement or item.trap) for item in rewards):
                 raise RuntimeError(f"{label}: generated a reward other than an unlock or trap")

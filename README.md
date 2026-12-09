@@ -138,12 +138,16 @@ Dawntrail's recipe and gathering exports use the item introduction patch when a 
 
 ## Optional duties
 
-`optional_duty_preset` accepts `none` (the default), `dungeons`, `trials`, `raids`, or `all`. Use the include and exclude lists to change individual selections. Exclusion takes precedence. The Ultima Weapon cutoff allows the six optional dungeons available before the story ends. The pre-Heavensward cutoff allows all 51 optional ARR duties, including the extreme trials and all Coil turns. Duty titles are listed in the [ARR catalog](ffxiv_new_char/optional_duties.py), [Heavensward catalog](ffxiv_new_char/heavensward.py), [Stormblood catalog](ffxiv_new_char/stormblood.py), [Shadowbringers catalog](ffxiv_new_char/shadowbringers.py), and [Endwalker catalog](ffxiv_new_char/endwalker.py).
+`optional_duty_preset` accepts `none` (the default), `dungeons`, `trials`, `raids`, or `all`. Use the include and exclude lists to change individual selections. Exclusion takes precedence. The Ultima Weapon cutoff allows the six optional dungeons available before the story ends. The pre-Heavensward cutoff makes the rest of the optional ARR catalog eligible. See the [ARR catalog](ffxiv_new_char/optional_duties.py), [Heavensward catalog](ffxiv_new_char/heavensward.py), [Stormblood catalog](ffxiv_new_char/stormblood.py), [Shadowbringers catalog](ffxiv_new_char/shadowbringers.py), [Endwalker catalog](ffxiv_new_char/endwalker.py), and [Dawntrail catalog](ffxiv_new_char/dawntrail.py).
+
+`extreme_duties` and `savage_duties` both default to `false`. A disabled category stays out of the seed even with the `all` preset or an explicit include. Set either option to `true` to add its eligible duties, even with the `none` preset. Extreme includes The Minstrel’s Ballad trials. Savage includes Savage raids and Criterion Savage. Use the exclusion list to skip individual duties from an enabled category. Generate a new seed to apply these settings.
 
 ```yaml
 FFXIV New Character:
   goal: pre_heavensward
   optional_duty_preset: dungeons
+  extreme_duties: false
+  savage_duties: false
   include_optional_duties:
     - Battle on the Big Bridge
     - The Final Coil of Bahamut - Turn 4

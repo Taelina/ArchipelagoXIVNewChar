@@ -16,6 +16,8 @@ FFXIV New Character:
   recipe_level_unlocks: false
   gathering_target_unlocks: false
   optional_duty_preset: none
+  extreme_duties: false
+  savage_duties: false
   include_optional_duties: []
   exclude_optional_duties: []
   extra_dungeons: 0

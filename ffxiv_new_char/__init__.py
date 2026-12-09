@@ -182,7 +182,7 @@ class TrapPercentage(Range):
 
 
 class OptionalDutyPreset(Choice):
-    """Include none, dungeons, trials, raids, or all optional duties available at the goal cutoff."""
+    """Include none, dungeons, trials, raids, or all eligible optional duties, subject to difficulty toggles."""
     display_name = "Optional Duty Preset"
     option_none = 0
     option_dungeons = 1
@@ -192,8 +192,18 @@ class OptionalDutyPreset(Choice):
     default = 0
 
 
+class ExtremeDuties(Toggle):
+    """Add eligible Extreme trials, including The Minstrel's Ballad, regardless of optional duty preset."""
+    display_name = "Extreme Duties"
+
+
+class SavageDuties(Toggle):
+    """Add eligible Savage raids and Criterion Savage duties regardless of optional duty preset."""
+    display_name = "Savage Duties"
+
+
 class OptionalDutyNames(OptionSet):
-    """Exact Duty Finder titles. Include adds to the preset and exclude takes precedence."""
+    """Exact Duty Finder titles. Includes respect difficulty toggles and excludes take precedence."""
     valid_keys = frozenset(OPTIONAL_DUTY_NAMES) | {
         duty.title for duty in HW_OPTIONAL_DUTIES + SB_OPTIONAL_DUTIES + SHB_OPTIONAL_DUTIES + EW_OPTIONAL_DUTIES + DT_OPTIONAL_DUTIES
     }
@@ -228,6 +238,8 @@ class FFXIVOptions(PerGameCommonOptions):
     gathering_target_unlocks: GatheringTargetUnlocks
     trap_percentage: TrapPercentage
     optional_duty_preset: OptionalDutyPreset
+    extreme_duties: ExtremeDuties
+    savage_duties: SavageDuties
     include_optional_duties: IncludeOptionalDuties
     exclude_optional_duties: ExcludeOptionalDuties
 
@@ -292,9 +304,18 @@ class FFXIVWorld(World):
         preset = self.options.optional_duty_preset.current_key
         includes = self.options.include_optional_duties.value
         excludes = self.options.exclude_optional_duties.value
-        optional = set(OPTIONAL_PRESETS[preset])
-        optional.update(duty for name, duty in OPTIONAL_DUTY_NAMES.items() if name in includes)
-        optional.difference_update(duty for name, duty in OPTIONAL_DUTY_NAMES.items() if name in excludes)
+
+        def select_optional(title, in_preset):
+            if title in excludes:
+                return False
+            if title.endswith(" (Extreme)") or title.startswith("The Minstrel's Ballad:"):
+                return bool(self.options.extreme_duties.value)
+            if " (Savage)" in title:
+                return bool(self.options.savage_duties.value)
+            return in_preset or title in includes
+
+        optional = {duty for title, duty in OPTIONAL_DUTY_NAMES.items()
+                    if select_optional(title, duty in OPTIONAL_PRESETS[preset])}
         if prototype:
             optional.clear()
         elif not post_arr:
@@ -309,8 +330,7 @@ class FFXIVWorld(World):
             hw_duties = HW_STORY_DUTIES
             if story >= 4:
                 hw_duties += HW_PATCH_STORY_DUTIES
-            hw_duties += tuple(duty for duty in eligible if (duty in hw_optional or duty.title in includes)
-                               and duty.title not in excludes)
+            hw_duties += tuple(duty for duty in eligible if select_optional(duty.title, duty in hw_optional))
         sb_duties = ()
         if stormblood:
             sb_optional = {
@@ -319,8 +339,7 @@ class FFXIVWorld(World):
             }[preset]
             eligible = SB_OPTIONAL_DUTIES if post_sb else (SB_SHISUI,)
             sb_duties = SB_STORY_DUTIES + (SB_PATCH_STORY_DUTIES if post_sb else ())
-            sb_duties += tuple(duty for duty in eligible if (duty in sb_optional or duty.title in includes)
-                               and duty.title not in excludes)
+            sb_duties += tuple(duty for duty in eligible if select_optional(duty.title, duty in sb_optional))
         shb_duties = ()
         if shadowbringers:
             shb_optional = {
@@ -329,8 +348,7 @@ class FFXIVWorld(World):
             }[preset]
             eligible = SHB_OPTIONAL_DUTIES if post_shb else SHB_BASE_OPTIONALS
             shb_duties = SHB_STORY_DUTIES + (SHB_PATCH_STORY_DUTIES if post_shb else ())
-            shb_duties += tuple(duty for duty in eligible if (duty in shb_optional or duty.title in includes)
-                                and duty.title not in excludes)
+            shb_duties += tuple(duty for duty in eligible if select_optional(duty.title, duty in shb_optional))
         ew_duties = ()
         if endwalker:
             ew_optional = {
@@ -339,16 +357,14 @@ class FFXIVWorld(World):
             }[preset]
             eligible = EW_OPTIONAL_DUTIES if post_ew else EW_BASE_OPTIONALS
             ew_duties = EW_STORY_DUTIES + (EW_PATCH_STORY_DUTIES if post_ew else ())
-            ew_duties += tuple(duty for duty in eligible if (duty in ew_optional or duty.title in includes)
-                               and duty.title not in excludes)
+            ew_duties += tuple(duty for duty in eligible if select_optional(duty.title, duty in ew_optional))
         dt_duties = ()
         if story >= 11:
             dt_optional = {"none": (), "dungeons": DT_OPTIONAL_DUNGEONS, "trials": DT_OPTIONAL_TRIALS,
                            "raids": DT_OPTIONAL_RAIDS, "all": DT_OPTIONAL_DUTIES}[preset]
             eligible = DT_OPTIONAL_DUTIES if story >= 12 else DT_BASE_OPTIONALS
             dt_duties = DT_STORY_DUTIES + (DT_PATCH_STORY_DUTIES if story >= 12 else ())
-            dt_duties += tuple(duty for duty in eligible if (duty in dt_optional or duty.title in includes)
-                               and duty.title not in excludes)
+            dt_duties += tuple(duty for duty in eligible if select_optional(duty.title, duty in dt_optional))
         self.dungeons = (
             sorted(self.random.sample(DUNGEONS, self.options.extra_dungeons.value))
             if prototype else ALL_DUTIES if post_arr else BASE_DUTIES

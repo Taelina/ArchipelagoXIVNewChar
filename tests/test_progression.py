@@ -46,7 +46,7 @@ class ProgressionTests(unittest.TestCase):
                     duty_preset="none", include_duties=(), exclude_duties=(), crafting_checks="all",
                     gathering_checks="all", fishing_checks="all", recipe_level_unlocks=False,
                     gathering_target_unlocks=False, trap_percentage=0, blue_mage=False, beastmaster=False,
-                    crafting=True, gathering=True):
+                    crafting=True, gathering=True, extreme_duties=False, savage_duties=False):
         self.multiworld = MultiWorld(1)
         self.multiworld.game[1] = FFXIVWorld.game
         self.multiworld.player_name = {1: "Marauder"}
@@ -70,6 +70,7 @@ class ProgressionTests(unittest.TestCase):
         options.exclude_optional_duties[1] = options.exclude_optional_duties[1].from_any(exclude_duties)
         for key, value in (
             ("crafting", crafting), ("gathering", gathering),
+            ("extreme_duties", extreme_duties), ("savage_duties", savage_duties),
             ("crafting_checks", crafting_checks), ("gathering_checks", gathering_checks),
             ("fishing_checks", fishing_checks), ("recipe_level_unlocks", recipe_level_unlocks),
             ("gathering_target_unlocks", gathering_target_unlocks), ("trap_percentage", trap_percentage),
@@ -119,7 +120,7 @@ class ProgressionTests(unittest.TestCase):
              HW_STORY_DUTIES + HW_PATCH_STORY_DUTIES, HW_OPTIONAL_DUTIES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.setup_world(goal=goal, duty_preset="all", fates=2, extreme_duties=True, savage_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -180,7 +181,8 @@ class ProgressionTests(unittest.TestCase):
             ("pre_shadowbringers", quest_check_id(ELIDIBUS_QUEST), SB_DUTIES, SB_AETHERYTES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True)
+                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True,
+                                 extreme_duties=True, savage_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -230,7 +232,8 @@ class ProgressionTests(unittest.TestCase):
             ("pre_endwalker", quest_check_id(LUNAR_IFRIT_QUEST), SHB_DUTIES, 70),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True)
+                self.setup_world(goal=goal, duty_preset="all", fates=2, blue_mage=True,
+                                 extreme_duties=True, savage_duties=True)
                 self.world.create_items()
                 state = CollectionState(self.multiworld)
                 for item in self.multiworld.itempool:
@@ -295,7 +298,7 @@ class ProgressionTests(unittest.TestCase):
             ("pre_dawntrail", COLIBRI_QUEST, EW_DUTIES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.setup_world(goal=goal, duty_preset="all", fates=2, extreme_duties=True, savage_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -374,7 +377,7 @@ class ProgressionTests(unittest.TestCase):
             ("pre_evercold", quest_check_id(THRALL_QUEST), DT_DUTIES, DT_AETHERYTES),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all", fates=2)
+                self.setup_world(goal=goal, duty_preset="all", fates=2, extreme_duties=True, savage_duties=True)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
                 checks = self.world.checks
@@ -540,13 +543,31 @@ class ProgressionTests(unittest.TestCase):
         self.assertTrue(all(item.name in TRAPS for item in traps))
         self.assertEqual({ITEMS[name] for name in TRAPS}, self.world.fill_slot_data()["trap_messages"].keys())
 
+    def test_extreme_and_savage_are_separate_opt_ins(self):
+        extreme = "The Minstrel's Ballad: Ultima's Bane"
+        savage = "The Second Coil of Bahamut (Savage) - Turn 1"
+        for extreme_on, savage_on in ((False, False), (True, False), (False, True), (True, True)):
+            self.setup_world(goal="pre_heavensward", duty_preset="all" if not (extreme_on or savage_on) else "none",
+                             include_duties=(extreme, savage) if not (extreme_on or savage_on) else (),
+                             extreme_duties=extreme_on, savage_duties=savage_on)
+            self.assertEqual(extreme in self.world.duty_unlocks, extreme_on)
+            self.assertEqual(savage in self.world.duty_unlocks, savage_on)
+            self.assertEqual(self.world.goal, VISHAP_GOAL)
+        self.setup_world(goal="pre_heavensward", extreme_duties=True, savage_duties=True,
+                         exclude_duties=(extreme, savage))
+        self.assertNotIn(extreme, self.world.duty_unlocks)
+        self.assertNotIn(savage, self.world.duty_unlocks)
+        self.setup_world(goal="ultima_weapon", extreme_duties=True, savage_duties=True)
+        self.assertNotIn(extreme, self.world.duty_unlocks)
+        self.assertNotIn(savage, self.world.duty_unlocks)
+
     def test_optional_presets_respect_goal_cutoffs_and_do_not_change_victory(self):
         for goal, expected, victory in (
             ("ultima_weapon", LEVELING_DUNGEONS, ULTIMA_GOAL),
             ("pre_heavensward", OPTIONAL_DUTIES, VISHAP_GOAL),
         ):
             with self.subTest(goal=goal):
-                self.setup_world(goal=goal, duty_preset="all")
+                self.setup_world(goal=goal, duty_preset="all", extreme_duties=True, savage_duties=True)
                 self.assertEqual(self.world.goal, victory)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
