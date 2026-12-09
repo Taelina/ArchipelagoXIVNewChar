@@ -33,6 +33,8 @@ The person generating the multiworld needs to install the APWorld. Players joini
 2. Open `/apxiv`, enter the server address (for example `archipelago.gg:38281`), your exact slot name, and the password if required. Click **Connect**. The first successful connection binds the slot to that character.
 3. Use the tracker to see which checks are available and which are waiting for an unlock. Keep the plugin connected for repeatable checks. If you gain levels faster than the seed allows, **Validate level cap** lets you waive the upper level cap locally. The seed's synced-duty rule still applies.
 
+If connection fails, use the room's **Connect** host and port and the exact slot name. The status in `/apxiv` shows the current connection stage or refusal. To see the connection history, enable **PvP Team** in your chat tab's log filters. The messages appear only in your own log, and connection diagnostics are also written to the Dalamud log.
+
 For source builds and release packaging, see the [release guide](docs/RELEASING.md). The [project plan](PLAN.md) covers the original ARR design.
 
 ## Goals

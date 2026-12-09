@@ -17,6 +17,7 @@ public sealed class TrackerTests
     [InlineData(42, "Player", "", "localhost:38281", "Log in")]
     [InlineData(42, "Player", "MRD", "https://example.com", "Enter a server address")]
     [InlineData(42, "Player", "MRD", "ws://user@example.com", "Enter a server address")]
+    [InlineData(42, "Player", "MRD", "archipelago.gg/room/123", "Enter a server address")]
     public void ValidatesConnectionInputs(int character, string slot, string job, string address, string message)
     {
         using var tracker = new Tracker(new Configuration());
@@ -29,7 +30,88 @@ public sealed class TrackerTests
     }
 
     [Theory]
-    [InlineData(2, 42, "MRD", false, "supported FFXIV prototype schema")]
+    [InlineData("localhost", "ws://localhost:38281")]
+    [InlineData("archipelago://127.0.0.1:38282", "ws://127.0.0.1:38282")]
+    [InlineData("[::1]", "ws://[::1]:38281")]
+    [InlineData("localhost:80", "ws://localhost:80")]
+    [InlineData("wss://example.test/multiworld", "wss://example.test:443")]
+    public void NormalizesHostAndPortAndPreservesExplicitSecureUrls(string address, string endpoint)
+    {
+        using var tracker = new Tracker(new Configuration());
+        tracker.Connect(address, "Player", "", 42);
+        Assert.True(tracker.Active);
+        Assert.Equal($"Opening a WebSocket to {endpoint}.", tracker.Status);
+    }
+
+    [Fact]
+    public async Task WritesConnectionStagesAndRefusalToPvpChatAndPluginLogWithoutPassword()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        const string password = "test-private-room-password";
+        await room.Connect(tracker, password: password);
+        var sent = await room.Receive(tracker, "Connect");
+        Assert.Equal(password, sent.GetProperty("password").GetString());
+        var version = sent.GetProperty("version");
+        Assert.Equal(0, version.GetProperty("major").GetInt32());
+        Assert.Equal(6, version.GetProperty("minor").GetInt32());
+        Assert.Equal(8, version.GetProperty("build").GetInt32());
+        Assert.Equal("Version", version.GetProperty("class").GetString());
+        await room.Send("""[{"cmd":"ConnectionRefused","errors":["InvalidSlot","InvalidPassword","IncompatibleVersion"]}]""");
+        await room.Pump(tracker, () => !tracker.Active);
+        Assert.All(game.ChatLines, line =>
+        {
+            Assert.Equal(Dalamud.Game.Text.XivChatType.PvPTeam, line.Type);
+            Assert.DoesNotContain(password, line.Message.TextValue);
+        });
+        Assert.Collection(game.ChatLines,
+            line => Assert.StartsWith("Opening a WebSocket", line.Message.TextValue),
+            line => Assert.StartsWith("WebSocket open", line.Message.TextValue),
+            line => Assert.Contains("Signing in", line.Message.TextValue),
+            line => Assert.Equal(tracker.Status, line.Message.TextValue));
+        Assert.Contains("case-sensitive slot name", tracker.Status);
+        Assert.Contains("room password", tracker.Status);
+        Assert.Contains("compatibility setting", tracker.Status);
+        Assert.Contains(game.Logs, entry => entry is ("Warning", _) && entry.Message == tracker.Status);
+        Assert.All(game.Logs, entry => Assert.DoesNotContain(password, entry.Message));
+    }
+
+    [Fact]
+    public async Task ExplainsWhyAnHttpRoomPageCannotOpenAWebSocket()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.Run(context => context.Response.WriteAsync("Archipelago room page"));
+        await app.StartAsync(timeout.Token);
+        using var tracker = new Tracker(new Configuration());
+        tracker.Connect(new Uri(app.Urls.Single()).Authority, "Player", "", 42);
+        while (tracker.Active)
+        {
+            tracker.Update(42);
+            await Task.Delay(5, timeout.Token);
+        }
+        Assert.Contains("HTTP 200", tracker.Status);
+        Assert.Contains("room's Connect address", tracker.Status);
+    }
+
+    [Theory]
+    [InlineData("""[{"cmd":"RoomInfo","seed_name":"test","password":true}]""", "requires a password")]
+    [InlineData("""[{"cmd":"InvalidPacket","type":"arguments","original_cmd":"Connect"}]""", "rejected a protocol packet")]
+    public async Task ExplainsRoomPasswordRequirementsAndProtocolRejection(string packet, string explanation)
+    {
+        using var tracker = new Tracker(new Configuration());
+        await using var room = new RoomServer();
+        await room.Connect(tracker, sendRoomInfo: false);
+        await room.Send(packet);
+        await room.Pump(tracker, () => !tracker.Active);
+        Assert.Contains(explanation, tracker.Status);
+    }
+
+    [Theory]
+    [InlineData(2, 42, "MRD", false, "supported FFXIV slot schema")]
     [InlineData(1, 42, "ARC", false, "your character started as ARC")]
     [InlineData(1, 43, "MRD", false, "bound to another FFXIV character")]
     [InlineData(1, 42, "MRD", true, "catalog differs")]
@@ -78,7 +160,7 @@ public sealed class TrackerTests
             Assert.Contains("character bound", tracker.Status);
             await room.Send("""[{"cmd":"ConnectionRefused","errors":["InvalidPassword"]}]""");
             await room.Pump(tracker, () => !tracker.Active);
-            Assert.Contains("Login refused (InvalidPassword)", tracker.Status);
+            Assert.Contains("InvalidPassword. Check the room password", tracker.Status);
         }
     }
 
@@ -138,7 +220,7 @@ public sealed class TrackerTests
         await app.StartAsync(token);
 
         DalamudFixture.SetConfigSaving();
-        var configuration = new Configuration();
+            var configuration = new Configuration();
         using var tracker = new Tracker(configuration);
         try
         {

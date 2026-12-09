@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Threading;
 using Dalamud.Game;
 using Dalamud.Game.Command;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -121,7 +123,7 @@ public sealed class Plugin : IDalamudPlugin
         this.questCompleted = questCompleted;
         this.dutyUnlocked = dutyUnlocked;
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? LoadLegacyConfiguration();
-        Tracker = new Tracker(Configuration);
+        Tracker = new Tracker(Configuration, WriteConnectionLog);
         trapMemes = new TrapMemeOverlay(Textures, Toast, Log, trapHandler);
         gameplayChecks = new GameplayChecks(this, ClientState, Duty, Chat, Objects, PlayerState, Interop, Log,
             attunement, dutyQueue);
@@ -186,7 +188,7 @@ public sealed class Plugin : IDalamudPlugin
                 trapMemes.Show(trap);
             else
                 Toast.ShowNormal(trap);
-            Chat.Print(trap, "Archipelago Trap");
+            WriteChat(trap, "Archipelago Trap");
             nextTrap = DateTime.UtcNow.AddSeconds(3);
         }
 
@@ -245,9 +247,26 @@ public sealed class Plugin : IDalamudPlugin
             warning = warning == null ? contentWarning : $"{warning} {contentWarning}";
 
         if (warning != null && warning != previousWarning)
-            Chat.Print(warning, "Archipelago");
+            WriteChat(warning, "Archipelago");
         previousWarning = warning;
     }
+
+    private static void WriteConnectionLog(string message, bool error)
+    {
+        WriteChat(message, "Archipelago Connection");
+        if (error)
+            Log.Warning("{Message}", message);
+        else
+            Log.Information("{Message}", message);
+    }
+
+    private static void WriteChat(string message, string name) =>
+        Chat.Print(new XivChatEntry
+        {
+            Type = XivChatType.PvPTeam,
+            Name = new SeStringBuilder().AddText(name).Build(),
+            Message = new SeStringBuilder().AddText(message).Build(),
+        });
 
     private static bool IsQuestCompleted(uint id) =>
         Data.GetExcelSheet<Quest>().TryGetRow(id, out var quest) && Unlocks.IsQuestCompleted(quest);

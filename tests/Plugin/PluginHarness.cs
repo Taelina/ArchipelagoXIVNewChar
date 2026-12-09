@@ -5,6 +5,7 @@ using System.Text.Json;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.DutyState;
+using Dalamud.Game.Text;
 using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -24,7 +25,10 @@ internal sealed class PluginHarness : IDisposable
     private readonly Dictionary<string, Delegate> events = new();
     public Configuration Config { get; } = new();
     public Plugin Plugin { get; }
-    public List<string> Warnings { get; } = [];
+    public List<XivChatEntry> ChatLines { get; } = [];
+    public IEnumerable<string> Warnings => ChatLines.Where(entry => entry.Name.TextValue != "Archipelago Connection")
+        .Select(entry => entry.Message.TextValue);
+    public List<(string Level, string Message)> Logs { get; } = [];
     public List<string> Toasts { get; } = [];
     public HashSet<uint> Quests { get; } = [];
     public HashSet<uint> DutyUnlocks { get; } = [];
@@ -73,9 +77,19 @@ internal sealed class PluginHarness : IDisposable
         }));
         DalamudFixture.SetService("Duty", Service<IDutyState>((name, _) => name == "get_ContentFinderCondition"
             ? DutyRef(Duty) : throw new NotSupportedException(name)));
-        DalamudFixture.SetService("Chat", Service<IChatGui>((name, args) => Record(name, "Print", args, Warnings)));
+        DalamudFixture.SetService("Chat", Service<IChatGui>((name, args) =>
+        {
+            Assert.Equal("Print", name);
+            ChatLines.Add(Assert.IsType<XivChatEntry>(args[0]));
+            return null;
+        }));
         DalamudFixture.SetService("Toast", Service<IToastGui>((name, args) => Record(name, "ShowNormal", args, Toasts)));
-        DalamudFixture.SetService("Log", Service<IPluginLog>((_, _) => null));
+        DalamudFixture.SetService("Log", Service<IPluginLog>((name, args) =>
+        {
+            if (args is [string, object?[] values] && values is [string message])
+                Logs.Add((name, message));
+            return null;
+        }));
         DalamudFixture.SetService("Objects", Service<IObjectTable>((name, _) => name == "GetEnumerator"
             ? Actors.GetEnumerator() : throw new NotSupportedException(name)));
         Plugin = new Plugin(new() { [1] = ("MRD", 1), [2] = ("WAR", 1), [3] = ("CUL", 3), [4] = ("BLU", 4) },
@@ -173,12 +187,14 @@ internal sealed class RoomServer : IAsyncDisposable
         });
     }
 
-    public async Task Connect(Tracker tracker, ulong character = 42, string firstClass = "MRD")
+    public async Task Connect(Tracker tracker, ulong character = 42, string firstClass = "MRD", string password = "",
+        bool sendRoomInfo = true)
     {
         await app.StartAsync(timeout.Token);
-        tracker.Connect(new Uri(app.Urls.Single()).Authority, "Player", "", character, firstClass);
+        tracker.Connect(new Uri(app.Urls.Single()).Authority, "Player", password, character, firstClass);
         await peer.Task.WaitAsync(timeout.Token);
-        await Send("""[{"cmd":"RoomInfo","seed_name":"test"}]""");
+        if (sendRoomInfo)
+            await Send("""[{"cmd":"RoomInfo","seed_name":"test"}]""");
     }
 
     public async Task Seed(Tracker tracker, Check[] checks, bool synced = true, long[]? received = null,

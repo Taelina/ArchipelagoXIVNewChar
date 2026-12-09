@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net.WebSockets;
 using System.Text.Json;
 
 namespace ArchipelagoXIVNewChar;
@@ -41,7 +43,7 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
     public int? MaximumCap { get; init; }
 }
 
-internal sealed class Tracker(Configuration configuration) : IDisposable
+internal sealed class Tracker(Configuration configuration, Action<string, bool>? log = null) : IDisposable
 {
     private const string Game = "FFXIV New Character";
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -68,7 +70,7 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
     private ulong boundCharacter;
     private bool syncing;
     private bool goalSent;
-    private DateTime connectedBy;
+    private DateTime? responseDeadline;
 
     public Seed? Seed { get; private set; }
     public string Status { get; private set; } = "Disconnected";
@@ -118,17 +120,28 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
 
         if (character == 0 || firstClass == "" || string.IsNullOrWhiteSpace(requestedSlot))
         {
-            Status = "Log in to FFXIV and enter your Archipelago slot name.";
+            SetStatus("Log in to FFXIV and enter your Archipelago slot name.", error: true, repeat: true);
             return;
         }
 
-        var endpoint = address.Contains("://", StringComparison.Ordinal) ? address : $"ws://{address}";
+        address = address.Trim();
+        const string archipelagoScheme = "archipelago://";
+        if (address.StartsWith(archipelagoScheme, StringComparison.OrdinalIgnoreCase))
+            address = address[archipelagoScheme.Length..];
+        var explicitScheme = address.Contains("://", StringComparison.Ordinal);
+        var endpoint = explicitScheme ? address : $"ws://{address}";
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("ws" or "wss") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
+            || uri.Scheme is not ("ws" or "wss") || uri.Host.Length == 0 || uri.UserInfo.Length != 0 ||
+            uri.Fragment.Length != 0 || !explicitScheme && (uri.AbsolutePath != "/" || uri.Query.Length != 0))
         {
-            Status = "Enter a server address such as localhost:38281 or a wss:// URL.";
+            SetStatus("Enter a server address such as localhost:38281 or a wss:// URL from the host.",
+                error: true, repeat: true);
             return;
         }
+
+        var authority = address.TrimEnd('/');
+        if (!explicitScheme && !authority[(authority.LastIndexOf(']') + 1)..].Contains(':'))
+            uri = new UriBuilder(uri) { Port = 38281 }.Uri;
 
         slot = requestedSlot.Trim();
         password = roomPassword;
@@ -148,9 +161,9 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
         pending = new();
         syncing = false;
         goalSent = false;
-        connectedBy = DateTime.UtcNow.AddSeconds(20);
+        responseDeadline = null;
         connection = new ArchipelagoConnection(uri);
-        Status = "Connectingâ€¦";
+        SetStatus($"Opening a WebSocket to {uri.Scheme}://{uri.Host}:{uri.Port}.");
     }
 
     public void Update(ulong character)
@@ -160,18 +173,40 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
 
         try
         {
+            if (current.Opened && responseDeadline == null)
+            {
+                responseDeadline = DateTime.UtcNow.AddSeconds(15);
+                SetStatus("WebSocket open. Waiting for Archipelago room information.");
+            }
             while (current.Incoming.TryDequeue(out var packet))
+            {
                 Handle(packet);
+                if (!Active)
+                    return;
+            }
 
             if (current.Completion.IsCompleted)
             {
-                Disconnect(current.Completion.Exception?.GetBaseException().Message ?? "Connection closed.");
+                var failure = current.Completion.Exception?.InnerException;
+                var stage = Seed != null ? "after login" : roomSeed != null ? "during slot login" : "before room information";
+                var message = failure switch
+                {
+                    TimeoutException => failure.Message,
+                    IOException when !current.Opened => failure.Message,
+                    WebSocketException transport => $"WebSocket failed {stage} ({transport.WebSocketErrorCode}).",
+                    JsonException => $"The server sent invalid JSON {stage}.",
+                    null => $"The server closed the connection {stage} ({current.CloseStatus?.ToString() ?? "no close code"}).",
+                    _ => $"Connection failed {stage} ({failure.GetType().Name}).",
+                };
+                Disconnect(message, error: true);
                 return;
             }
 
-            if (Seed == null && DateTime.UtcNow >= connectedBy)
+            if (Seed == null && responseDeadline is { } deadline && DateTime.UtcNow >= deadline)
             {
-                Disconnect("Archipelago login timed out.");
+                Disconnect(roomSeed == null
+                    ? "The WebSocket opened, but Archipelago room information timed out. Check the room address."
+                    : "The room did not answer the slot login. Check the host's server log.", error: true);
                 return;
             }
 
@@ -180,21 +215,24 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
 
             if (character != boundCharacter)
             {
-                Status = "Log in to the character bound to this run.";
+                SetStatus("Log in to the character bound to this run.", error: true);
                 return;
             }
 
-            Status = "Connected";
+            SetStatus("Connected");
             var unsent = pending.Where(id => !sentChecks.Contains(id)).ToArray();
             if (unsent.Length != 0 && current.Send(new { cmd = "LocationChecks", locations = unsent }))
                 sentChecks.UnionWith(unsent);
-            if (!goalSent && IsChecked(Seed.Goal))
-                goalSent = current.Send(new { cmd = "StatusUpdate", status = 30 });
+            if (!goalSent && IsChecked(Seed.Goal) && current.Send(new { cmd = "StatusUpdate", status = 30 }))
+            {
+                goalSent = true;
+                log?.Invoke("Goal completion sent to Archipelago.", false);
+            }
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or
                                       KeyNotFoundException or FormatException or ArgumentException)
         {
-            Disconnect($"Archipelago data error: {ex.Message}");
+            Disconnect($"Archipelago data error ({ex.GetType().Name}). Check the server and APWorld versions.", error: true);
         }
     }
 
@@ -203,13 +241,24 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
         switch (packet.GetProperty("cmd").GetString())
         {
             case "RoomInfo":
-                roomSeed = packet.GetProperty("seed_name").GetString();
+                if (roomSeed != null)
+                    break;
+                roomSeed = packet.GetProperty("seed_name").GetString()
+                    ?? throw new JsonException("Missing room seed name.");
+                if (packet.TryGetProperty("password", out var requiresPassword) &&
+                    requiresPassword.ValueKind == JsonValueKind.True && password.Length == 0)
+                {
+                    Disconnect("This room requires a password. Enter it in /apxiv and reconnect.", error: true);
+                    break;
+                }
+                responseDeadline = DateTime.UtcNow.AddSeconds(15);
+                SetStatus("Archipelago room found. Signing in to the slot.");
                 connection!.Send(new { cmd = "GetDataPackage", games = new[] { Game } });
                 connection!.Send(new
                 {
                     cmd = "Connect", game = Game, name = slot, password,
                     uuid = configuration.ClientId, tags = Array.Empty<string>(), items_handling = 7,
-                    version = new { major = 0, minor = 6, build = 0, @class = "Version" },
+                    version = new { major = 0, minor = 6, build = 8, @class = "Version" },
                 });
                 password = "";
                 break;
@@ -224,31 +273,59 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
                 }
                 break;
             case "ConnectionRefused":
-                var errors = packet.GetProperty("errors").EnumerateArray().Select(error => error.GetString());
-                throw new InvalidOperationException($"Login refused ({string.Join(", ", errors)})");
+                var reasons = packet.GetProperty("errors").EnumerateArray().Select(error => error.GetString() switch
+                {
+                    "InvalidSlot" => "InvalidSlot. Enter the exact case-sensitive slot name shown in the room.",
+                    "InvalidGame" => "InvalidGame. Choose a slot for FFXIV New Character.",
+                    "InvalidPassword" => "InvalidPassword. Check the room password with the host.",
+                    "IncompatibleVersion" => "IncompatibleVersion. Update the plugin or check the server's compatibility setting.",
+                    "InvalidItemsHandling" => "InvalidItemsHandling. Check the plugin and server versions.",
+                    _ => "The server returned an unrecognized login error.",
+                });
+                Disconnect($"Login refused. {string.Join(" ", reasons)}", error: true);
+                break;
+            case "InvalidPacket":
+                const string invalidPacket = "The Archipelago server rejected a protocol packet.";
+                if (Seed == null)
+                    Disconnect(invalidPacket, error: true);
+                else
+                    log?.Invoke(invalidPacket, true);
+                break;
             case "Connected":
-                var seed = packet.GetProperty("slot_data").Deserialize<Seed>(JsonOptions);
-                if (roomSeed == null || seed is not { Schema: 1 })
-                    throw new InvalidOperationException("This slot does not use the supported FFXIV prototype schema.");
+                if (roomSeed == null || !packet.TryGetProperty("slot_data", out var slotData) ||
+                    slotData.Deserialize<Seed>(JsonOptions) is not { Schema: 1, Checks: not null, Items: not null } seed)
+                {
+                    Disconnect("This slot does not use the supported FFXIV slot schema. Check the APWorld version.", error: true);
+                    break;
+                }
                 if (connectingClass is not null && connectingClass != seed.StartingClass)
-                    throw new InvalidOperationException($"This slot starts as {seed.StartingClass}, but your character started as {connectingClass}.");
+                {
+                    Disconnect($"This slot starts as {seed.StartingClass}, but your character started as {connectingClass}.", error: true);
+                    break;
+                }
                 var team = packet.GetProperty("team").GetRawText();
                 var slotId = packet.GetProperty("slot").GetRawText();
                 var key = JsonSerializer.Serialize(seed.StartingRegions == null
                     ? new[] { roomSeed, team, slotId }
                     : new[] { roomSeed, team, slotId, seed.StartingClass, seed.Goal.ToString() });
                 if (configuration.Characters.TryGetValue(key, out boundCharacter) && boundCharacter != connectingCharacter)
-                    throw new InvalidOperationException("This seed slot is bound to another FFXIV character.");
-                boundCharacter = connectingCharacter;
-                configuration.Characters[key] = boundCharacter;
-                if (!configuration.PendingChecks.TryGetValue(key, out pending!))
-                    configuration.PendingChecks[key] = pending = new HashSet<long>();
+                {
+                    Disconnect("This seed slot is bound to another FFXIV character.", error: true);
+                    break;
+                }
 
                 var checkedIds = packet.GetProperty("checked_locations");
                 var known = packet.GetProperty("missing_locations").EnumerateArray()
                     .Concat(checkedIds.EnumerateArray()).Select(id => id.GetInt64()).ToHashSet();
                 if (!known.SetEquals(seed.Checks.Select(check => check.Id)))
-                    throw new InvalidOperationException("The tracker catalog differs from the server's checks.");
+                {
+                    Disconnect("The tracker catalog differs from the server's checks. Check the APWorld version.", error: true);
+                    break;
+                }
+                boundCharacter = connectingCharacter;
+                configuration.Characters[key] = boundCharacter;
+                if (!configuration.PendingChecks.TryGetValue(key, out pending!))
+                    configuration.PendingChecks[key] = pending = new HashSet<long>();
                 Seed = seed;
                 checksById = seed.Checks.ToDictionary(check => check.Id);
                 roomSlotKey = key;
@@ -258,6 +335,7 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
                 break;
             case "ReceivedItems":
                 var index = packet.GetProperty("index").GetInt32();
+                var previousCount = received.Count;
                 if (index == 0)
                 {
                     received.Clear();
@@ -267,7 +345,10 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
                 if (index < 0 || index > received.Count)
                 {
                     if (!syncing)
+                    {
                         connection!.Send(new { cmd = "Sync" });
+                        SetStatus("Item history is out of sync. Requesting the full item list.", error: true);
+                    }
                     syncing = true;
                     break;
                 }
@@ -276,6 +357,13 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
                     var id = item.GetProperty("item").GetInt64();
                     received.Add(id);
                     itemCounts[id] = CountItem(id) + 1;
+                }
+                if (log != null && received.Count > previousCount)
+                {
+                    var names = string.Join(", ", received.Skip(previousCount).Take(4).Select(ItemName));
+                    var count = received.Count - previousCount;
+                    var remaining = count > 4 ? $" and {count - 4} more" : "";
+                    log($"Received {names}{remaining}.", false);
                 }
                 break;
             case "RoomUpdate":
@@ -294,8 +382,15 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
         foreach (var id in locations.EnumerateArray())
             checkedLocations.Add(id.GetInt64());
 
-        if (pending.RemoveWhere(checkedLocations.Contains) != 0)
+        var confirmed = pending.Where(checkedLocations.Contains).ToArray();
+        if (confirmed.Length != 0)
+        {
+            pending.ExceptWith(confirmed);
             configuration.Save();
+            foreach (var id in confirmed)
+                if (checksById.TryGetValue(id, out var check))
+                    log?.Invoke($"Check confirmed. {LocationName(check)}", false);
+        }
     }
 
     public bool CanReport(ulong character) =>
@@ -346,12 +441,19 @@ internal sealed class Tracker(Configuration configuration) : IDisposable
             configuration.Save();
     }
 
-    public void Disconnect(string status = "Disconnected")
+    private void SetStatus(string status, bool error = false, bool repeat = false)
+    {
+        if (repeat || Status != status)
+            log?.Invoke(status, error);
+        Status = status;
+    }
+
+    public void Disconnect(string status = "Disconnected", bool error = false)
     {
         connection?.Dispose();
         connection = null;
         password = "";
-        Status = status;
+        SetStatus(status, error);
     }
 
     public void Dispose() => Disconnect();
