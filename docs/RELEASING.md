@@ -6,7 +6,7 @@ Build the package on Windows with .NET 10, Python, and Dalamud API 15 developmen
 pwsh -File .\scripts\Prepare-Release.ps1
 ```
 
-The script writes `ReleaseData/V0.18.0` for the current version. It verifies the DLL and Dalamud manifest against the release build and checks that the APWorld uses the matching version.
+The script writes `ReleaseData/V0.18.1` for the current version. It verifies the DLL and Dalamud manifest against the release build and checks that the APWorld uses the matching version.
 
 Every branch push runs the same build and packaging checks. Download the `Dalamud-release` artifact from that run in GitHub Actions to get the commit's `latest.zip` and `ffxiv_new_char.apworld`.
 

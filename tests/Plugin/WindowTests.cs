@@ -12,6 +12,56 @@ namespace ArchipelagoXIVNewChar;
 public sealed class WindowTests
 {
     [Fact]
+    public void TrapPoolContainsAtLeastTwentyDistinctDirectImages()
+    {
+        var urls = TrapMemeOverlay.MemeUrls;
+        Assert.True(urls.Count >= 20);
+        Assert.Equal(urls.Count, urls.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(urls, url =>
+        {
+            var uri = new Uri(url);
+            Assert.Equal(Uri.UriSchemeHttps, uri.Scheme);
+            Assert.Matches(@"\.(png|jpe?g)$", uri.AbsolutePath);
+        });
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 420, 1000)]
+    [InlineData(2560, 1080, 1000, 420)]
+    [InlineData(800, 1200, 360, 360)]
+    public void TrapPlacementVariesAndStaysInsideTheViewport(int width, int height, int imageWidth, int imageHeight)
+    {
+        var viewportOrigin = new Vector2(-60, 120);
+        var viewportSize = new Vector2(width, height);
+        var imageSize = new Vector2(imageWidth, imageHeight);
+        var random = new Random(42);
+        var bounds = Enumerable.Range(0, 40).Select(_ => MemePlacement.Randomize(random)
+            .GetBounds(viewportOrigin, viewportSize, imageSize)).ToArray();
+
+        Assert.True(bounds.Select(bound => bound.TopLeft).Distinct().Count() > 1);
+        Assert.True(bounds.Select(bound => bound.Size).Distinct().Count() > 1);
+        Assert.All(bounds, bound =>
+        {
+            var bottomRight = bound.TopLeft + bound.Size;
+            Assert.InRange(bound.TopLeft.X, viewportOrigin.X, viewportOrigin.X + width);
+            Assert.InRange(bound.TopLeft.Y, viewportOrigin.Y, viewportOrigin.Y + height);
+            Assert.InRange(bottomRight.X, bound.TopLeft.X, viewportOrigin.X + width);
+            Assert.InRange(bottomRight.Y, bound.TopLeft.Y, viewportOrigin.Y + height);
+            Assert.Equal(imageSize.X / imageSize.Y, bound.Size.X / bound.Size.Y, 5);
+        });
+    }
+
+    [Fact]
+    public void PlacementStaysFixedForTheSameTrap()
+    {
+        var placement = MemePlacement.Randomize(new Random(5));
+        var viewportSize = new Vector2(1920, 1080);
+        var imageSize = new Vector2(640, 480);
+        var firstFrame = placement.GetBounds(Vector2.Zero, viewportSize, imageSize);
+        Assert.Equal(firstFrame, placement.GetBounds(Vector2.Zero, viewportSize, imageSize));
+    }
+
+    [Fact]
     public async Task TrackerWindowDrawsOfflineAndWithASeed()
     {
         using var game = new PluginHarness();
