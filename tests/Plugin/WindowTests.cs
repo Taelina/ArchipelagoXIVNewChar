@@ -113,6 +113,7 @@ public sealed class WindowTests
         await using var room = new RoomServer();
         var tracker = game.Plugin.Tracker;
         var zone = game.Zone;
+        game.UnlockedJobLevels[3] = 5;
         await room.Seed(tracker,
             [new(1, "Ready", "quest", zone, 1, "MRD", [], []),
              new(2, "Waiting for item", "quest", zone, 1, "MRD", [20], []),
@@ -125,20 +126,61 @@ public sealed class WindowTests
              new(9, "Remote zone", "quest", "Middle La Noscea", 1, "MRD", [], []),
              new Check(10, "Culinarian quest", "quest", zone, 1, "CUL", [], []) { ActiveJobs = ["CUL"] }],
             received: [11]);
-        Assert.Equal(new long[] { 1, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 1, 3, 9, 10 }, game.Plugin.DoableChecks().Select(entry => entry.Check.Id));
         tracker.Report(tracker.Seed!.Checks[0], game.Character);
-        Assert.Equal(new long[] { 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 3, 9, 10 }, game.Plugin.DoableChecks().Select(entry => entry.Check.Id));
         await room.Items(11, 20, 21);
         await room.Pump(tracker, () => tracker.HasItem(21));
-        Assert.Equal(new long[] { 2, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 2, 3, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(entry => entry.Check.Id));
         var boss = tracker.Seed.Checks.Single(check => check.Id == 8);
         Assert.Equal("Report from Sastasha.", game.Plugin.ReportBlocker(boss));
         game.Level = 6;
-        Assert.Equal(new long[] { 2, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 3, 10 }, game.Plugin.DoableChecks().Select(entry => entry.Check.Id));
         game.Config.ValidateLevel = false;
-        Assert.Equal(new long[] { 2, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(check => check.Id));
+        Assert.Equal(new long[] { 2, 3, 4, 8, 9, 10 }, game.Plugin.DoableChecks().Select(entry => entry.Check.Id));
         game.Character = 43;
         Assert.Empty(game.Plugin.DoableChecks());
+    }
+
+    [Fact]
+    public async Task LabelsOnlyJobsThatMeetNativeUnlockSeedUnlockAndLevelRequirements()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.UnlockedJobLevels[1] = 5;
+        game.UnlockedJobLevels[3] = 2;
+        game.UnlockedJobLevels[5] = 15;
+        await room.Seed(tracker,
+            [new Check(1, "Shared MSQ", "quest", game.Zone, 5, "MRD", [], []) { JobTracks = ["MRD", "GLA"] },
+             new Check(2, "Higher duty", "boss", "Sastasha", 10, "MRD", [], [], DutyId: 4) { JobTracks = ["MRD", "GLA"] },
+             new Check(3, "Paladin quest", "quest", game.Zone, 1, "GLA", [], []) { ActiveJobs = ["PLD"] },
+             new Check(4, "Craft", "craft", game.Zone, 3, "CUL", [], [])],
+            received: [11], allowedJobs: ["MRD", "GLA", "PLD", "CUL"],
+            jobCapItems: new() { ["MRD"] = 10, ["GLA"] = 50, ["CUL"] = 11 });
+
+        var onlyMarauder = Assert.Single(game.Plugin.DoableChecks());
+        Assert.Equal(1, onlyMarauder.Check.Id);
+        Assert.Equal(["MRD"], onlyMarauder.Jobs);
+        await room.Items(11, 50);
+        await room.Pump(tracker, () => tracker.JobCap("GLA") == 5);
+        Assert.Equal(["MRD"], Assert.Single(game.Plugin.DoableChecks()).Jobs);
+        game.Config.ValidateLevel = false;
+        Assert.Equal(["GLA", "MRD"], Assert.Single(game.Plugin.DoableChecks()).Jobs);
+        await room.Items(11, 50, 50, 50);
+        await room.Pump(tracker, () => tracker.JobCap("GLA") == 15);
+        Assert.Equal(["GLA"], game.Plugin.DoableChecks().Single(entry => entry.Check.Id == 2).Jobs);
+        Assert.DoesNotContain(game.Plugin.DoableChecks(), entry => entry.Check.Id == 3);
+
+        game.UnlockedJobLevels[6] = 15;
+        Assert.Equal(["PLD"], game.Plugin.DoableChecks().Single(entry => entry.Check.Id == 3).Jobs);
+        game.UnlockedJobLevels[3] = 5;
+        game.Job = 3;
+        var window = new MainWindow(game.Plugin);
+        var labels = RenderText(() => window.DrawChecks(tracker.Seed!));
+        Assert.Contains("Jobs", labels);
+        Assert.Contains("GLA / MRD", labels);
+        Assert.Contains("CUL", game.Plugin.DoableChecks().Single(entry => entry.Check.Id == 4).Jobs);
     }
 
     [Theory]

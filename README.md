@@ -61,7 +61,7 @@ Full ARR seeds include the opening MSQ branch of the selected class and all elig
 
 The tracker detects quests, native Duty Finder unlocks, main Aetheryte attunements, FATE rewards, personal item production, and boss encounters. Stay connected for attunements, FATEs, crafting, gathering, fishing, and boss clears. Quests and native dungeon access can be recovered after reconnect once their Archipelago gates open.
 
-The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. It shows the active job and its seed cap. The APWorld supplies job aliases and cap rules.
+The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. The Checks tab lists available checks across unlocked jobs and areas. The Jobs column shows which jobs currently meet each check's level and seed cap, and search accepts job abbreviations. The header shows the active job and its seed cap. The APWorld supplies job aliases and cap rules.
 
 Open **Room** in `/apxiv` to see players and goal statuses from the server automatically. If you connected using a hosted room page URL, the plugin also loads the room's web tracker and shows each player's check totals. A direct server address provides the player roster and goal statuses. To add check totals for a direct connection, enter the host's optional web tracker link under **Settings**. [WebHost room API](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/WebHostLib/api/room.py) · [Archipelago network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/docs/network%20protocol.md)
 

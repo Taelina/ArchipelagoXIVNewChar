@@ -31,6 +31,7 @@ internal sealed class PluginHarness : IDisposable
     public HashSet<uint> Quests { get; } = [];
     public HashSet<uint> DutyUnlocks { get; } = [];
     public HashSet<uint> Attunements { get; } = [];
+    public Dictionary<uint, int> UnlockedJobLevels { get; } = [];
     public List<IGameObject> Actors { get; } = [];
     public ulong Character { get; set; } = 42;
     public uint Job { get; set; } = 1;
@@ -92,7 +93,8 @@ internal sealed class PluginHarness : IDisposable
             ? Actors.GetEnumerator() : throw new NotSupportedException(name)));
         Plugin = new Plugin(new() { [1] = ("MRD", 1), [2] = ("WAR", 1), [3] = ("CUL", 3), [4] = ("BLU", 4),
                 [5] = ("GLA", 5), [6] = ("PLD", 5) },
-            () => Level, () => Zone, Quests.Contains, DutyUnlocks.Contains, Attunements.Contains, _ => Queue, trapHandler);
+            () => Level, () => Zone, Quests.Contains, DutyUnlocks.Contains, Attunements.Contains, _ => Queue,
+            trapHandler, id => UnlockedJobLevels.GetValueOrDefault(id));
     }
 
     private object? Save()

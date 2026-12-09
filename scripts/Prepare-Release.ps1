@@ -109,6 +109,7 @@ try {
 - Extreme, Savage, and Ultimate duties are separate YAML opt-ins and are off by default.
 - Choose a combat role preset or customize the job pool with class/job inclusion and exclusion lists.
 - Use any eligible unlocked combat job for MSQ, FATEs, and duty checks within its cap.
+- The Checks tab shows available checks across unlocked jobs and labels the jobs that can do each check.
 - The trap pool contains 26 FFXIV memes. The popup varies in size and position.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.

@@ -30,5 +30,5 @@ Build an Archipelago randomizer for a fresh FFXIV character. The Dalamud plugin 
 - MSQ, FATEs, and duties can use any eligible unlocked combat job with enough cap. Respect native limited-job restrictions and keep class, job, and role quests on their own job tracks.
 - Treat missing evidence of level sync as ineligible on synced-only seeds. Replay confirmed transport submissions safely after reconnect. Preserve compatibility with previously shipped check and item IDs.
 - Use local PvP Team chat for items sent and received by the bound slot. Show self-sends once as “X got their Y.” Put errors, gameplay warnings, and connection diagnostics in the Dalamud log.
-- List currently doable checks across unlocked areas and duties in the client. Load room progress on connection and use TLS by default for bare remote server addresses.
+- List currently doable checks across unlocked areas, duties, and jobs in the client. Show which native and seed-unlocked jobs meet each check's level and cap. Load room progress on connection and use TLS by default for bare remote server addresses.
 - Before claiming route changes work, run region and progression tests, verify new and existing cutoffs against generated seed data, and distinguish Archipelago integration tests from live FFXIV detector testing.

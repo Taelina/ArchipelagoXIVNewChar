@@ -195,9 +195,9 @@ internal sealed class MainWindow : Window
             ImGui.TextDisabled("FATE detection unavailable");
 
         var checks = plugin.DoableChecks()
-            .Select(check => (Name: tracker.LocationName(check), Check: check))
+            .Select(entry => (Name: tracker.LocationName(entry.Check), entry.Check, entry.Jobs))
             .Where(entry => checkFilter.Length == 0 || MatchesFilter(entry.Name) ||
-                MatchesFilter(entry.Check.Zone) || MatchesFilter(tracker.JobLabel(entry.Check)) ||
+                MatchesFilter(entry.Check.Zone) || entry.Jobs.Any(MatchesFilter) ||
                 MatchesFilter(CheckCategory(entry.Check)))
             .ToArray();
         if (checks.Length == 0)
@@ -208,10 +208,11 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        if (!ImGui.BeginTable("Available checks", 2, ListFlags))
+        if (!ImGui.BeginTable("Available checks", 3, ListFlags))
             return;
         ImGui.TableSetupColumn("Check", ImGuiTableColumnFlags.WidthStretch, 2);
         ImGui.TableSetupColumn("Location", ImGuiTableColumnFlags.WidthStretch, 1);
+        ImGui.TableSetupColumn("Jobs", ImGuiTableColumnFlags.WidthStretch, 1.25f);
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableHeadersRow();
         foreach (var category in checks.GroupBy(entry => CheckCategory(entry.Check))
@@ -220,7 +221,7 @@ internal sealed class MainWindow : Window
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             ImGui.TextColored(Accent, category.Key);
-            foreach (var (name, check) in category)
+            foreach (var (name, check, jobs) in category)
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
@@ -229,8 +230,9 @@ internal sealed class MainWindow : Window
                 WrappedText(name);
                 ImGui.TableNextColumn();
                 WrappedText(check.Zone);
-                if (category.Key == "Job quests")
-                    ImGui.TextDisabled($"{check.JobLabel} · Lv. {check.Level}");
+                ImGui.TableNextColumn();
+                WrappedText(string.Join(" / ", jobs));
+                ImGui.TextDisabled($"Lv. {check.Level}");
             }
         }
         ImGui.EndTable();

@@ -44,6 +44,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Dictionary<string, Quest[]> quests = new();
     private readonly Dictionary<uint, (string Code, uint Parent)> jobs;
     private readonly Func<int> readLevel;
+    private readonly Func<uint, int> readUnlockedJobLevel;
     private readonly Func<string> readZone;
     private readonly Func<uint, bool> questCompleted;
     private readonly Func<uint, bool> dutyUnlocked;
@@ -64,24 +65,21 @@ public sealed class Plugin : IDalamudPlugin
     internal string Job => PlayerState.IsLoaded
         ? jobs.GetValueOrDefault(PlayerState.ClassJob.RowId).Code ?? ""
         : "";
-    internal string ActiveJobTrack
-    {
-        get
-        {
-            var job = Job;
-            var track = Tracker.JobTrack(job);
-            if (job != track || Tracker.HasJobTrack(track) || job.Length == 0 || !Tracker.IsJobAllowed(job))
-                return track;
-            var parentId = jobs.GetValueOrDefault(PlayerState.ClassJob.RowId).Parent;
-            var parent = jobs.GetValueOrDefault(parentId).Code;
-            return parent is { Length: > 0 } && Tracker.HasJobTrack(parent) ? parent : track;
-        }
-    }
+    internal string ActiveJobTrack => PlayerState.IsLoaded ? ResolveJobTrack(PlayerState.ClassJob.RowId, Job) : "";
     internal int Level => PlayerState.IsLoaded ? readLevel() : 0;
     internal bool CanPreviewTrap => !trapMemes.IsBusy && Volatile.Read(ref previewTrapRequested) == 0;
     internal void PreviewTrap() => Interlocked.Exchange(ref previewTrapRequested, 1);
 
     internal string Zone => readZone();
+
+    private string ResolveJobTrack(uint jobId, string job)
+    {
+        var track = Tracker.JobTrack(job);
+        if (job != track || Tracker.HasJobTrack(track) || job.Length == 0 || !Tracker.IsJobAllowed(job))
+            return track;
+        var parent = jobs.GetValueOrDefault(jobs.GetValueOrDefault(jobId).Parent).Code;
+        return parent is { Length: > 0 } && Tracker.HasJobTrack(parent) ? parent : track;
+    }
 
     private static string ReadZone()
     {
@@ -115,10 +113,12 @@ public sealed class Plugin : IDalamudPlugin
         Func<uint, bool> questCompleted, Func<uint, bool> dutyUnlocked,
         Func<uint, bool>? attunement = null,
         Func<uint, DutyQueueSettings?>? dutyQueue = null,
-        HttpMessageHandler? trapHandler = null)
+        HttpMessageHandler? trapHandler = null,
+        Func<uint, int>? readUnlockedJobLevel = null)
     {
         this.jobs = jobs;
         this.readLevel = readLevel;
+        this.readUnlockedJobLevel = readUnlockedJobLevel ?? ReadUnlockedJobLevel;
         this.readZone = readZone;
         this.questCompleted = questCompleted;
         this.dutyUnlocked = dutyUnlocked;
@@ -277,16 +277,31 @@ public sealed class Plugin : IDalamudPlugin
         Data.GetExcelSheet<InstanceContent>().TryGetRow(id, out var instance) &&
         Unlocks.IsInstanceContentUnlocked(instance);
 
-    internal IEnumerable<Check> DoableChecks()
+    private static int ReadUnlockedJobLevel(uint id) =>
+        Data.GetExcelSheet<ClassJob>().TryGetRow(id, out var job) && Unlocks.IsClassJobUnlocked(job)
+            ? PlayerState.GetClassJobLevel(job)
+            : 0;
+
+    internal IEnumerable<(Check Check, string[] Jobs)> DoableChecks()
     {
         if (Tracker.Seed is not { } seed || !Tracker.CanReport(Character))
             yield break;
 
-        var job = Job;
-        var track = ActiveJobTrack;
-        var level = Level;
-        var cap = Tracker.JobCap(track);
-        var overCap = Configuration.ValidateLevel && level > cap;
+        var activeJob = PlayerState.ClassJob.RowId;
+        var readyJobs = new List<(string Job, string Track, int Level)>();
+        foreach (var (id, (job, _)) in jobs)
+        {
+            if (string.IsNullOrEmpty(job) || !Tracker.IsJobAllowed(job))
+                continue;
+            var track = ResolveJobTrack(id, job);
+            var cap = Tracker.JobCap(track);
+            if (cap == 0)
+                continue;
+            var level = id == activeJob ? Level : readUnlockedJobLevel(id);
+            if (level > 0 && (!Configuration.ValidateLevel || level <= cap))
+                readyJobs.Add((job, track, Math.Min(level, cap)));
+        }
+        readyJobs.Sort((left, right) => StringComparer.Ordinal.Compare(left.Job, right.Job));
 
         foreach (var check in seed.Checks)
         {
@@ -300,13 +315,12 @@ public sealed class Plugin : IDalamudPlugin
             if (!supported || Tracker.IsChecked(check.Id) || Tracker.IsPending(check.Id) ||
                 Tracker.Blocker(check) != null)
                 continue;
-            // Quest credit uses persistent completion and seed gates, even after changing jobs.
-            if (check.Kind != "quest" && (overCap || check.Level > level || check.Level > cap ||
-                                          !check.MatchesJob(job, track)))
-                continue;
             if (seed.Regions?.TryGetValue(check.Zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
                 continue;
-            yield return check;
+            var eligibleJobs = readyJobs.Where(job => job.Level >= check.Level && check.MatchesJob(job.Job, job.Track))
+                .Select(job => job.Job).ToArray();
+            if (eligibleJobs.Length > 0)
+                yield return (check, eligibleJobs);
         }
     }
 
