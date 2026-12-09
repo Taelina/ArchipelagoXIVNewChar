@@ -27,10 +27,58 @@ GOALS = {
 }
 
 
+def verify_multiworld(generate, output_world, work):
+    from worlds.ffxiv_new_char import JOB_TRACK_BY_ITEM
+    from worlds.ffxiv_new_char.catalog import NATIVE_REQUIREMENTS
+
+    starters = ("marauder", "arcanist", "conjurer")
+    scenarios = (
+        (1, ("pre_stormblood", "pre_heavensward", "pre_shadowbringers")),
+        (7, ("pre_evercold", "shadowbringers", "endwalker")),
+    )
+    for seed_number, goals in scenarios:
+        case = work / f"multiworld-{seed_number}"
+        players = case / "players"
+        players.mkdir(parents=True)
+        for index, (starter, goal) in enumerate(zip(starters, goals, strict=True), 1):
+            (players / f"slot-{index}.yaml").write_text(f"""name: FFXIV{index}
+game: FFXIV New Character
+FFXIV New Character:
+  starting_class: {starter}
+  goal: {goal}
+  fates_per_zone: 2
+  crafting_checks: 24
+  gathering_checks: 16
+  fishing_checks: 6
+  optional_duty_preset: all
+  progression_balancing: 50
+""", encoding="utf-8")
+        sys.argv[1:] = ["--player_files_path", str(players), "--outputpath", str(case / "output"),
+                        "--seed", str(seed_number)]
+        args, seed = generate.main()
+        multiworld = output_world.main(args, seed)
+        for world, goal in zip(multiworld.get_game_worlds("FFXIV New Character"), goals, strict=True):
+            victory = world.locations[world.goal].name
+            if not victory.endswith(GOALS[goal]):
+                raise RuntimeError(f"Three-player seed {seed_number}: unexpected victory {victory}")
+        if not multiworld.can_beat_game() or not list((case / "output").glob("*.zip")):
+            raise RuntimeError(f"Three-player seed {seed_number}: no beatable room archive")
+        remote = [location.item for location in multiworld.get_filled_locations()
+                  if location.player != location.item.player]
+        if not any(item.name in NATIVE_REQUIREMENTS for item in remote) or not any(
+            item.name in JOB_TRACK_BY_ITEM
+            and JOB_TRACK_BY_ITEM[item.name][0] != multiworld.worlds[item.player].route.job
+            for item in remote
+        ):
+            raise RuntimeError(f"Three-player seed {seed_number}: missing cross-world duty or job rewards")
+        print(f"Verified three-player seed {seed_number}: {len(remote)} cross-world rewards", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archipelago", type=Path)
     parser.add_argument("--goal", choices=GOALS, action="append", help="Limit generation to selected goals")
+    parser.add_argument("--multiworld-only", action="store_true", help="Generate the three-player regression rooms")
     args = parser.parse_args()
     checkout = args.archipelago.resolve()
     repo = Path(__file__).resolve().parents[1]
@@ -70,7 +118,7 @@ def main():
     from worlds.ffxiv_new_char.production import PRODUCTION_KINDS
 
     with tempfile.TemporaryDirectory(prefix="apxiv-verify-") as work:
-        goals = args.goal or GOALS
+        goals = () if args.multiworld_only else args.goal or GOALS
         cases = [(goal, "default", "marauder", "all") for goal in goals]
         cases.extend((goal, "no-production", "marauder", "all")
                      for goal in ("ultima_weapon", "pre_evercold") if goal in goals)
@@ -143,6 +191,8 @@ FFXIV New Character:
                 raise RuntimeError(f"{label}: generated a reward other than an unlock or trap")
             print(f"Verified {label}: {len(world.checks)} checks, "
                   f"{sum(item.trap for item in rewards)} traps, {victory}", flush=True)
+        if args.multiworld_only or not args.goal:
+            verify_multiworld(Generate, Main, Path(work))
     return 0
 
 

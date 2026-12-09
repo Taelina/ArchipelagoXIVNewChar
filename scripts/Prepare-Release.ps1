@@ -114,6 +114,7 @@ try {
 - Recover saved Aetheryte attunements after reconnect. Production checks require the corresponding job unlock.
 - The Room tab keeps the server's player names and shows your live check total alongside available web tracker totals.
 - Direct connections load team check totals on join, with a refresh button in the Room tab.
+- Multiplayer generation protects native job and duty unlock timing during fill and progression balancing, then mixes eligible rewards across worlds.
 - The trap pool contains 26 FFXIV memes. The popup varies in size and position.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.

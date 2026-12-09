@@ -25,6 +25,8 @@ The person generating the multiworld needs to install the APWorld. Players joini
 2. Copy `prototype.yaml` into Archipelago's `Players` folder. Choose a unique player `name`, set `starting_class`, and pick a `goal` from the table below. The game name in the YAML is `FFXIV New Character`.
 3. Use **Generate** in the Archipelago Launcher. Host the resulting seed ZIP through Archipelago or start a local server. Give the player their slot name, server address with port, and room password if one is set.
 
+In multiworlds, job and duty unlocks can come from other players after their native prerequisites are reachable in an earlier progression sphere. The generator keeps a safe local placement when an exchange would send an unlock too early.
+
 [Download the matching release](https://github.com/Taelina/ArchipelagoXIVNewChar/releases/latest) · [YAML template](prototype.yaml) · [Archipelago setup guide](https://archipelago.gg/tutorial/Archipelago/setup_en)
 
 ## Connect in game

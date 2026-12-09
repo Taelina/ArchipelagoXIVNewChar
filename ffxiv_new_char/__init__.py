@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from graphlib import TopologicalSorter
+import logging
 
-from BaseClasses import Item, ItemClassification, Location, Region
+from BaseClasses import CollectionState, Item, ItemClassification, Location, LocationProgressType, Region
+from Fill import swap_location_item
 from Options import Choice, DefaultOnToggle, NamedRange, OptionError, OptionSet, PerGameCommonOptions, Range, Toggle
 from worlds.AutoWorld import World
 
@@ -42,6 +44,7 @@ from .stormblood import (
 STANDALONE_JOB_START = HW_JOB_START | SB_JOB_START | SHB_JOB_START | EW_JOB_START | DT_JOB_START | {"BST": 1}
 STANDALONE_JOB_QUESTS = HW_JOB_UNLOCK_QUEST | SB_JOB_UNLOCK_QUEST | SHB_JOB_UNLOCK_QUEST | EW_JOB_UNLOCK_QUEST | DT_JOB_UNLOCK_QUEST | {"BST": 71026}
 STANDALONE_JOB_ITEM_GATES = STANDALONE_JOB_QUESTS | {"BLU": BLUE_MAGE_AVAILABLE_QUEST, "BST": 70058}
+JOB_TRACK_BY_ITEM = {JOB_ITEMS[job]: (job, guild) for job, guild in GUILDS.items()}
 PRODUCTION_JOBS = CRAFTING_JOBS | GATHERING_JOBS | {"FSH"}
 LIMITED_JOBS = {"BLU", "BST"}
 LIMITED_JOB_RESTRICTED_DUTIES = EW_VARIANT_DUTIES | EW_CRITERION_DUTIES.keys() | {
@@ -683,8 +686,133 @@ class FFXIVWorld(World):
     def get_filler_item_name(self):
         return self.random.choice(tuple(TRAPS))
 
+    def native_unlock_problem(self, name, proven, received):
+        if name in NATIVE_REQUIREMENTS:
+            required, description = NATIVE_REQUIREMENTS[name]
+            return None if required in proven else description
+        track = JOB_TRACK_BY_ITEM.get(name)
+        if track is None or track[0] == self.route.job:
+            return None
+        job, guild = track
+        if job in STANDALONE_JOB_QUESTS:
+            gates = (quest_check_id(STANDALONE_JOB_QUESTS[job]), quest_check_id(self.job_availability[job]))
+            return None if any(gate in proven for gate in gates) else "its native job unlock"
+        if self.armory not in proven:
+            return self.locations[self.armory].name
+        if guild != self.route.capital and (self.envoy not in proven or guild not in received):
+            return f"access to {guild}"
+        return None
+
+    @classmethod
+    def stage_pre_fill(cls, multiworld):
+        if multiworld.players < 2:
+            return
+        # A local rule can prove native prerequisites from the check itself.
+        # Archipelago's reverse fill cannot prove that timing for a remote check.
+        reserved = {
+            world.player: (NATIVE_REQUIREMENTS.keys() | (JOB_TRACK_BY_ITEM.keys() - {JOB_ITEMS[world.route.job]}))
+            - world.options.non_local_items.value
+            for world in multiworld.get_game_worlds(cls.game)
+        }
+        locations = set(multiworld.get_unfilled_locations())
+        multiworld.ffxiv_native_reservations = reserved, locations
+        for location in locations:
+            rule = location.item_rule
+            location.item_rule = lambda item, player=location.player, rule=rule: (
+                (item.player == player or item.name not in reserved.get(item.player, ())) and rule(item)
+            )
+
+    @classmethod
+    def stage_finalize_multiworld(cls, multiworld):
+        reservations = getattr(multiworld, "ffxiv_native_reservations", None)
+        if reservations is None:
+            return
+        reserved, locations = reservations
+        reserved.clear()
+        del multiworld.ffxiv_native_reservations
+
+        worlds = {world.player: world for world in multiworld.get_game_worlds(cls.game)}
+        reached = {player: set() for player in worlds}
+        received = {player: {item.name for item in multiworld.precollected_items[player]} for player in worlds}
+        movable = {location for location in locations
+                   if not location.locked and location.progress_type == LocationProgressType.DEFAULT}
+        remaining = set(multiworld.get_filled_locations())
+        state = CollectionState(multiworld)
+        moved = 0
+
+        while remaining:
+            sphere = {location for location in remaining if location.can_reach(state)}
+            if not sphere:
+                break
+            remaining.difference_update(sphere)
+
+            # Swapping within a sphere preserves the items it gives. Only trade
+            # rewards whose owner can already use them before any check in it.
+            eligible = []
+            native = []
+            for location in sorted(sphere & movable):
+                item = location.item
+                owner = worlds.get(item.player)
+                if owner and owner.native_unlock_problem(item.name, reached[item.player], received[item.player]):
+                    continue
+                eligible.append(location)
+                if owner and (
+                    item.name in NATIVE_REQUIREMENTS
+                    or item.name in JOB_TRACK_BY_ITEM and item.name != JOB_ITEMS[owner.route.job]
+                ):
+                    native.append(location)
+
+            multiworld.random.shuffle(eligible)
+            multiworld.random.shuffle(native)
+            available = set(eligible)
+            for source in native:
+                if source not in available or source.item.player != source.player:
+                    continue
+                target = next((candidate for candidate in eligible
+                               if candidate in available and candidate.player != source.player
+                               and candidate.item_rule(source.item) and source.item_rule(candidate.item)), None)
+                if target is not None:
+                    swap_location_item(source, target)
+                    available.difference_update((source, target))
+                    moved += 1
+
+            for location in sphere:
+                if location.player in worlds:
+                    reached[location.player].add(location.address)
+
+            # A duty's own unlock check often holds its key. A remote check in
+            # the next sphere can carry that key if it opens without the keys
+            # being moved. Keep the local reward when no such check is available.
+            duty_keys = [location for location in sorted(sphere & movable)
+                         if location.item.player == location.player and location.player in worlds
+                         and location.item.name in NATIVE_REQUIREMENTS
+                         and location.item.name not in worlds[location.player].options.local_items.value
+                         and NATIVE_REQUIREMENTS[location.item.name][0] in reached[location.player]]
+            if duty_keys:
+                lookahead = state.copy()
+                for location in sphere.difference(duty_keys):
+                    lookahead.collect(location.item, True, location)
+                targets = sorted(location for location in remaining & movable
+                                 if not (location.item.advancement or location.item.useful)
+                                 and location.can_reach(lookahead))
+                multiworld.random.shuffle(targets)
+                for source in duty_keys:
+                    for index, target in enumerate(targets):
+                        if (target.player != source.player and target.item_rule(source.item)
+                                and source.item_rule(target.item)):
+                            swap_location_item(source, targets.pop(index))
+                            moved += 1
+                            break
+
+            for location in sphere:
+                state.collect(location.item, True, location)
+                if location.item.player in worlds:
+                    received[location.item.player].add(location.item.name)
+        if moved:
+            logging.info("FFXIV placed native-gated rewards across worlds in %d safe swaps.", moved)
+
     def fill_hook(self, progitempool, usefulitempool, filleritempool, fill_locations):
-        if self.options.goal < ArrGoal.option_pre_stormblood:
+        if self.multiworld.players == 1 and self.options.goal < ArrGoal.option_pre_stormblood:
             return
         local_locations = [location for location in fill_locations if location.player == self.player]
         local_items = [item for item in progitempool if item.player == self.player]
@@ -726,7 +854,7 @@ class FFXIVWorld(World):
 
     @classmethod
     def stage_pre_output(cls, multiworld):
-        players = {player for player, world in multiworld.worlds.items() if isinstance(world, cls)}
+        players = set(multiworld.get_game_players(cls.game))
         restricted = {
             player: {check["id"] for check in multiworld.worlds[player].checks
                      if check["kind"] in PRODUCTION_KINDS}
@@ -738,7 +866,6 @@ class FFXIVWorld(World):
                                  if check.get("beastmaster")} for player in players}
         reached = {player: set() for player in players}
         received = {player: {item.name for item in multiworld.precollected_items[player]} for player in players}
-        track_keys = {JOB_ITEMS[job]: (job, guild) for job, guild in GUILDS.items()}
         unreachable = False
         for sphere in multiworld.get_spheres():
             if not sphere:
@@ -763,25 +890,9 @@ class FFXIVWorld(World):
                     # A required local check was physically completed before this reward,
                     # even when both were reachable in the same Archipelago sphere.
                     proven = proven | {location.address} | multiworld.worlds[item.player].required_checks[location.address]
-                if item.name in NATIVE_REQUIREMENTS:
-                    required, description = NATIVE_REQUIREMENTS[item.name]
-                    if required not in proven:
-                        raise ValueError(f"FFXIV progression: {item} at {location} arrives before {description}")
                 world = multiworld.worlds[item.player]
-                track = track_keys.get(item.name)
-                if track is not None and item.name != JOB_ITEMS[world.route.job]:
-                    job, guild = track
-                    if job in STANDALONE_JOB_QUESTS:
-                        gates = (quest_check_id(STANDALONE_JOB_QUESTS[job]),
-                                 quest_check_id(world.job_availability[job]))
-                        if all(gate not in proven for gate in gates):
-                            raise ValueError(f"FFXIV progression: {item} at {location} arrives before its native job unlock")
-                        continue
-                    if world.armory not in proven:
-                        milestone = world.locations[world.armory].name
-                        raise ValueError(f"FFXIV progression: {item} at {location} arrives before {milestone}")
-                    if guild != world.route.capital and (world.envoy not in proven or guild not in received[item.player]):
-                        raise ValueError(f"FFXIV progression: {item} at {location} arrives before access to {guild}")
+                if reason := world.native_unlock_problem(item.name, proven, received[item.player]):
+                    raise ValueError(f"FFXIV progression: {item} at {location} arrives before {reason}")
             for location in sphere:
                 if location.player in players:
                     reached[location.player].add(location.address)
@@ -790,6 +901,6 @@ class FFXIVWorld(World):
         for player in players:
             for item in multiworld.precollected_items[player]:
                 if item.name in NATIVE_REQUIREMENTS or (
-                    item.name in track_keys and item.name != JOB_ITEMS[multiworld.worlds[player].route.job]
+                    item.name in JOB_TRACK_BY_ITEM and item.name != JOB_ITEMS[multiworld.worlds[player].route.job]
                 ):
                     raise ValueError(f"FFXIV progression: {item} cannot be used from starting inventory")
