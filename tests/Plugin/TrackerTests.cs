@@ -69,7 +69,9 @@ public sealed class TrackerTests
         using var tracker = new Tracker(new Configuration());
         tracker.Connect(address, "Player", "", 42);
         Assert.True(tracker.Active);
-        Assert.Equal($"Opening a WebSocket to {endpoint}.", tracker.Status);
+        var uri = Assert.IsType<Uri>(tracker.ConnectionAddress);
+        Assert.Equal(endpoint, $"{uri.Scheme}://{uri.Host}:{uri.Port}");
+        Assert.Equal($"Connecting to {uri.Host}:{uri.Port}.", tracker.Status);
     }
 
     [Fact]
@@ -134,7 +136,7 @@ public sealed class TrackerTests
         await room.Pump(tracker, () => !tracker.Active);
         Assert.Empty(game.ChatLines);
         Assert.Collection(game.Logs,
-            entry => Assert.StartsWith("Opening a WebSocket", entry.Message),
+            entry => Assert.StartsWith("Connecting to", entry.Message),
             entry => Assert.StartsWith("WebSocket open", entry.Message),
             entry => Assert.Contains("Signing in", entry.Message),
             entry => Assert.Equal(("Error", tracker.Status), entry));

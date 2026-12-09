@@ -90,6 +90,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     public Seed? Seed { get; private set; }
     public string Status { get; private set; } = "Disconnected";
     public bool Active => connection != null;
+    public Uri? ConnectionAddress => connection?.Address;
     public string? TrackerLink => Seed == null ? null : connection?.TrackerLink;
     public IEnumerable<(RoomMember Member, string Game, bool GoalReached)> RoomPlayers =>
         roomMembers.Select(member => (member, roomSlots.GetValueOrDefault(member.Slot)?.Game ?? "",
@@ -141,12 +142,17 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         return (track == seed.StartingClass ? 5 : 0) + 5 * CountItem(item);
     }
     public bool HasItem(long id) => CountItem(id) > 0;
+    public bool IsUnlock(long id) => id != LegacyFillerItemId && Seed is { } seed
+        && seed.Items.ContainsKey(id) && seed.TrapMessages?.ContainsKey(id) != true;
     public bool IsChecked(long id) => checkedLocations.Contains(id);
     public bool IsPending(long id) => pending.Contains(id);
     public int CountItem(long id) => itemCounts.GetValueOrDefault(id);
     public string ItemName(long id) => itemNames.GetValueOrDefault(id) ??
         Seed?.Items.GetValueOrDefault(id) ?? $"Item {id}";
     public string LocationName(Check check) => locationNames.GetValueOrDefault(check.Id) ?? check.Name;
+
+    public static string DisplayAddress(string address) => address.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
+        ? address[6..] : address;
 
     public void Connect(string address, string requestedSlot, string roomPassword, ulong character, string? firstClass = null)
     {
@@ -219,7 +225,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         roomStatuses.Clear();
         responseDeadline = null;
         connection = new ArchipelagoConnection(uri, hostedRoom);
-        SetStatus(hostedRoom == null ? $"Opening a WebSocket to {uri.Scheme}://{uri.Host}:{uri.Port}."
+        SetStatus(hostedRoom == null ? $"Connecting to {uri.Host}:{uri.Port}."
             : $"Looking up the Archipelago room on {uri.Host}.");
     }
 
@@ -428,12 +434,9 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                     received.Add(id);
                     itemCounts[id] = CountItem(id) + 1;
                 }
-                if (announceUnlocks != null && Seed is { } itemSeed && received.Count > previousCount)
+                if (announceUnlocks != null && received.Count > previousCount)
                 {
-                    var unlocks = received.Skip(previousCount)
-                        .Where(id => id != LegacyFillerItemId && itemSeed.Items.ContainsKey(id) &&
-                            itemSeed.TrapMessages?.ContainsKey(id) != true)
-                        .ToArray();
+                    var unlocks = received.Skip(previousCount).Where(IsUnlock).ToArray();
                     if (unlocks.Length > 0)
                     {
                         var names = string.Join(", ", unlocks.Take(4).Select(ItemName));

@@ -72,9 +72,38 @@ public sealed class WindowTests
             [new(1, "Opening", "quest", game.Zone, 1, "MRD", [], []),
              new(2, "Sastasha", "boss", "Sastasha", 1, "MRD", [], []),
              new(3, "Unknown type", "unknown", game.Zone, 1, "MRD", [], []),
-             new(4, "Locked", "fate", game.Zone, 1, "MRD", [20], [])], received: [10]);
+             new(4, "Locked", "fate", game.Zone, 1, "MRD", [20], [])], received: [10, 30, 0xFF1404], advertisePlayers: true);
         game.Plugin.Tracker.Report(game.Plugin.Tracker.Seed!.Checks[0], game.Character);
-        Draw(window.Draw);
+        var checks = RenderText(window.Draw);
+        Assert.Contains("Sastasha", checks);
+        Assert.DoesNotContain("Test meme trap", checks);
+
+        var unlocks = RenderText(() => window.DrawUnlocks(game.Plugin.Tracker.Seed!));
+        Assert.Contains("Marauder cap", unlocks);
+        Assert.DoesNotContain("Meme trap", unlocks);
+        Assert.DoesNotContain("Sailor's Token", unlocks);
+
+        var players = RenderText(window.DrawRoom);
+        Assert.Contains("Marauder", players);
+        Assert.Contains("Miner", players);
+        Assert.DoesNotContain("Group", players);
+        Assert.Contains("Test meme trap", RenderText(window.DrawSettings));
+    }
+
+    [Theory]
+    [InlineData("wss://example.test:12345", "example.test:12345", "wss", 12345)]
+    [InlineData("WSS://example.test", "example.test", "wss", 443)]
+    [InlineData("wss://127.0.0.1:19000", "127.0.0.1:19000", "wss", 19000)]
+    [InlineData("ws://example.test:12345", "ws://example.test:12345", "ws", 12345)]
+    public void HidesTheSecurePrefixWithoutChangingTheConnection(string address, string display, string scheme, int port)
+    {
+        using var tracker = new Tracker(new Configuration());
+        Assert.Equal(display, Tracker.DisplayAddress(address));
+        tracker.Connect(address, "Player", "", 42);
+        var actualAddress = Assert.IsType<Uri>(tracker.ConnectionAddress);
+        Assert.Equal(scheme, actualAddress.Scheme);
+        Assert.Equal(port, actualAddress.Port);
+        Assert.DoesNotContain("wss://", tracker.Status);
     }
 
     [Fact]
@@ -162,6 +191,25 @@ public sealed class WindowTests
             Assert.Equal("Trap message", Assert.Single(toasts));
         }
         Assert.False(overlay.IsBusy);
+    }
+
+    private static string RenderText(Action draw)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            Draw(() =>
+            {
+                ImGui.LogToFile(0, path);
+                draw();
+                ImGui.LogFinish();
+            });
+            return File.ReadAllText(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static unsafe void Draw(Action draw)

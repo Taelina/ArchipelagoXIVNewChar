@@ -20,9 +20,14 @@ internal sealed class ArchipelagoConnection : IDisposable
     public bool Opened => opened;
     public WebSocketCloseStatus? CloseStatus { get; private set; }
     public string? TrackerLink { get; private set; }
+    public Uri Address { get; private set; }
     public Task Completion { get; }
 
-    public ArchipelagoConnection(Uri address, HostedRoom? room = null) => Completion = RunAsync(address, room);
+    public ArchipelagoConnection(Uri address, HostedRoom? room = null)
+    {
+        Address = address;
+        Completion = RunAsync(address, room);
+    }
 
     public bool Send<T>(T packet) =>
         outgoing.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(new[] { packet }));
@@ -35,7 +40,10 @@ internal sealed class ArchipelagoConnection : IDisposable
         try
         {
             if (room != null)
+            {
                 (address, TrackerLink) = await room.ResolveAsync(token).ConfigureAwait(false);
+                Address = address;
+            }
             await OpenAsync(socket, address, token).ConfigureAwait(false);
             opened = true;
             var receive = ReceiveAsync(socket, token);

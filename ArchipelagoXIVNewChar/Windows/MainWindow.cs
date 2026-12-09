@@ -1,51 +1,292 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
 namespace ArchipelagoXIVNewChar.Windows;
 
-internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar###FFXIV Archipelago")
+internal sealed class MainWindow : Window
 {
+    private static readonly Vector4 Accent = new(.28f, .84f, .75f, 1);
+    private const ImGuiTableFlags ListFlags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH
+        | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY;
+    private readonly Plugin plugin;
     private string password = "";
     private string checkFilter = "";
     private string? trackerLink;
 
+    public MainWindow(Plugin plugin) : base("Archipelago XIV###FFXIV Archipelago")
+    {
+        this.plugin = plugin;
+        Size = new Vector2(640, 500);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
     public override void Draw()
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(9, 6));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 5);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(9, 8));
+        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(9, 5));
+        try
+        {
+            DrawConnection();
+            if (plugin.Tracker.Active && plugin.Tracker.Seed is { } seed)
+                DrawTracker(seed);
+            else if (ImGui.CollapsingHeader("Settings"))
+                DrawSettings();
+        }
+        finally
+        {
+            ImGui.PopStyleVar(4);
+        }
+    }
+
+    private void DrawConnection()
     {
         var config = plugin.Configuration;
         var tracker = plugin.Tracker;
-        if (!tracker.Active)
+        if (tracker.Active)
         {
-            var address = config.Address;
-            var slot = config.Slot;
-            if (ImGui.InputText("Server or room URL", ref address, 512))
-                config.Address = address;
-            if (ImGui.InputText("Slot", ref slot, 128))
-                config.Slot = slot;
-            ImGui.InputText("Password", ref password, 256, ImGuiInputTextFlags.Password);
-            if (ImGui.Button("Connect"))
+            if (!ImGui.BeginTable("Connection summary", 2, ImGuiTableFlags.SizingStretchProp))
+                return;
+            ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableNextColumn();
+            if (tracker.Status == "Connected")
             {
-                tracker.Connect(config.Address.Trim(), config.Slot, password, plugin.Character, plugin.FirstClass);
-                password = "";
-                config.Save();
+                ImGui.PushStyleColor(ImGuiCol.Text, Accent);
+                WrappedText(config.Slot.Trim());
+                ImGui.PopStyleColor();
+                if (tracker.ConnectionAddress is { } endpoint)
+                    ImGui.TextDisabled(endpoint.Authority);
             }
-        }
-        else if (ImGui.Button("Disconnect"))
-        {
-            tracker.Disconnect();
+            else
+                WrappedText(tracker.Status);
+
+            ImGui.TableNextColumn();
+            if (ImGui.Button("Disconnect"))
+                tracker.Disconnect();
+            ImGui.EndTable();
+            ImGui.Spacing();
+            return;
         }
 
-        ImGui.TextWrapped(tracker.Status);
-        var validateLevel = config.ValidateLevel;
-        if (ImGui.Checkbox("Validate level cap", ref validateLevel))
+        var address = Tracker.DisplayAddress(config.Address);
+        ImGui.TextUnformatted("Server or room link");
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.InputTextWithHint("##Server", "Host:port or hosted room link", ref address, 512))
+            config.Address = address;
+
+        if (ImGui.BeginTable("Connection fields", 2, ImGuiTableFlags.SizingStretchSame))
         {
-            config.ValidateLevel = validateLevel;
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted("Slot");
+            ImGui.SetNextItemWidth(-1);
+            var slot = config.Slot;
+            if (ImGui.InputText("##Slot", ref slot, 128))
+                config.Slot = slot;
+
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted("Password");
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##Password", "Optional", ref password, 256, ImGuiInputTextFlags.Password);
+            ImGui.EndTable();
+        }
+
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(.10f, .40f, .37f, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(.14f, .51f, .47f, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(.10f, .32f, .30f, 1));
+        var connect = ImGui.Button("Connect", new Vector2(-1, 0));
+        ImGui.PopStyleColor(3);
+        if (connect)
+        {
+            tracker.Connect(config.Address, config.Slot, password, plugin.Character, plugin.FirstClass);
+            password = "";
             config.Save();
         }
-        var showTrapImages = config.ShowTrapImages;
-        if (ImGui.Checkbox("Show trap images", ref showTrapImages))
+        if (!tracker.Active && tracker.Status != "Disconnected")
+            WrappedText(tracker.Status);
+        ImGui.Spacing();
+    }
+
+    private void DrawTracker(Seed seed)
+    {
+        if (!ImGui.BeginTabBar("Tracker views"))
+            return;
+        if (ImGui.BeginTabItem("Checks"))
         {
+            DrawChecks(seed);
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Unlocks"))
+        {
+            DrawUnlocks(seed);
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Room"))
+        {
+            DrawRoom();
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Settings"))
+        {
+            DrawSettings();
+            ImGui.EndTabItem();
+        }
+        ImGui.EndTabBar();
+    }
+
+    internal void DrawChecks(Seed seed)
+    {
+        var tracker = plugin.Tracker;
+        var completed = seed.Checks.Count(check => tracker.IsChecked(check.Id));
+        ImGui.TextColored(Accent, $"{completed} / {seed.Checks.Length} checks complete");
+        var job = plugin.Job;
+        if (job.Length != 0)
+        {
+            var track = plugin.ActiveJobTrack;
+            var cap = tracker.JobCap(track);
+            var family = tracker.JobFamilyLabel(track);
+            var status = cap == 0 ? "Job locked" : family == job ? $"Cap {cap}" : $"{family} cap {cap}";
+            ImGui.TextDisabled($"{job} Lv. {plugin.Level}   ·   {status}");
+        }
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, Accent);
+        ImGui.ProgressBar(completed / (float)Math.Max(1, seed.Checks.Length), new Vector2(-1, 5), "");
+        ImGui.PopStyleColor();
+
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##Search checks", "Search checks, locations, or jobs", ref checkFilter, 128);
+        if (seed.SyncedDuties)
+            ImGui.TextDisabled("Sync required for duty bosses");
+        if (!plugin.FateDetectionAvailable && seed.Checks.Any(check => check.Kind == "fate"))
+            ImGui.TextDisabled("FATE detection unavailable");
+
+        var checks = plugin.DoableChecks()
+            .Select(check => (Name: tracker.LocationName(check), Check: check))
+            .Where(entry => checkFilter.Length == 0 || MatchesFilter(entry.Name) ||
+                MatchesFilter(entry.Check.Zone) || MatchesFilter(tracker.JobLabel(entry.Check)))
+            .ToArray();
+        if (checks.Length == 0)
+        {
+            ImGui.TextWrapped(checkFilter.Length == 0
+                ? "No checks available on this job at your current level."
+                : "No available checks match your search.");
+            return;
+        }
+
+        if (!ImGui.BeginTable("Available checks", 2, ListFlags))
+            return;
+        ImGui.TableSetupColumn("Check", ImGuiTableColumnFlags.WidthStretch, 2);
+        ImGui.TableSetupColumn("Location", ImGuiTableColumnFlags.WidthStretch, 1);
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableHeadersRow();
+        foreach (var (name, check) in checks)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            WrappedText(name);
+            ImGui.TableNextColumn();
+            WrappedText(check.Zone);
+        }
+        ImGui.EndTable();
+    }
+
+    private bool MatchesFilter(string text) => text.Contains(checkFilter, StringComparison.OrdinalIgnoreCase);
+
+    private static void WrappedText(string text)
+    {
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
+    internal void DrawUnlocks(Seed seed)
+    {
+        var tracker = plugin.Tracker;
+        var unlocks = seed.Items.Keys.Where(id => tracker.HasItem(id) && tracker.IsUnlock(id))
+            .Select(id => (Name: tracker.ItemName(id), Count: tracker.CountItem(id)))
+            .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (unlocks.Length == 0)
+        {
+            ImGui.TextDisabled("No unlocks received yet.");
+            return;
+        }
+        if (!ImGui.BeginTable("Received unlocks", 2, ListFlags))
+            return;
+        ImGui.TableSetupColumn("Unlock", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Count", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Count").X);
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableHeadersRow();
+        foreach (var (name, count) in unlocks)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            WrappedText(name);
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(count.ToString());
+        }
+        ImGui.EndTable();
+    }
+
+    internal void DrawRoom()
+    {
+        var tracker = plugin.Tracker;
+        var web = plugin.RoomTracker;
+        var players = web.Players.Length > 0
+            ? web.Players.Select(player => (Name: player.Alias ?? $"Slot {player.Player}", player.Game,
+                player.Team, Progress: $"{player.Checked} / {player.Total}", player.GoalReached)).ToArray()
+            : tracker.RoomPlayers.Select(player => (Name: string.IsNullOrEmpty(player.Member.Alias)
+                ? player.Member.Name : player.Member.Alias, player.Game, player.Member.Team,
+                Progress: "", player.GoalReached)).ToArray();
+        if (players.Length == 0)
+        {
+            ImGui.TextWrapped(web.Status.Length == 0 ? "Waiting for room progress." : web.Status);
+            return;
+        }
+        var showProgress = web.Players.Length > 0 || players.Any(player => player.GoalReached);
+        if (!ImGui.BeginTable("Room players", showProgress ? 3 : 2, ListFlags))
+            return;
+        ImGui.TableSetupColumn("Player", ImGuiTableColumnFlags.WidthStretch, 2);
+        ImGui.TableSetupColumn("Game", ImGuiTableColumnFlags.WidthStretch, 2);
+        if (showProgress)
+            ImGui.TableSetupColumn("Progress", ImGuiTableColumnFlags.WidthStretch, 1);
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableHeadersRow();
+        var multipleTeams = players.Any(player => player.Team != players[0].Team);
+        foreach (var (name, game, team, progress, goalReached) in players)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            WrappedText(multipleTeams ? $"{name} · Team {team + 1}" : name);
+            ImGui.TableNextColumn();
+            WrappedText(game);
+            if (!showProgress)
+                continue;
+            ImGui.TableNextColumn();
+            if (goalReached)
+            {
+                ImGui.TextColored(Accent, "Goal reached");
+                if (progress.Length != 0)
+                    ImGui.TextDisabled(progress);
+            }
+            else
+                ImGui.TextUnformatted(progress);
+        }
+        ImGui.EndTable();
+    }
+
+    internal void DrawSettings()
+    {
+        var config = plugin.Configuration;
+        var validateLevel = config.ValidateLevel;
+        var showTrapImages = config.ShowTrapImages;
+        var capChanged = ImGui.Checkbox("Validate level cap", ref validateLevel);
+        var imagesChanged = ImGui.Checkbox("Show trap images", ref showTrapImages);
+        if (capChanged || imagesChanged)
+        {
+            config.ValidateLevel = validateLevel;
             config.ShowTrapImages = showTrapImages;
             config.Save();
         }
@@ -55,79 +296,17 @@ internal sealed class MainWindow(Plugin plugin) : Window("ArchipelagoXIVNewChar#
             plugin.PreviewTrap();
         ImGui.EndDisabled();
 
-        if (ImGui.CollapsingHeader("Room tracker"))
-        {
-            if (tracker.TrackerLink == null)
-            {
-                trackerLink ??= config.TrackerUrl;
-                ImGui.InputText("Optional web tracker link", ref trackerLink, 512);
-                if (ImGui.Button("Load room tracker"))
-                {
-                    config.TrackerUrl = trackerLink.Trim();
-                    config.Save();
-                }
-            }
-            var room = plugin.RoomTracker;
-            if (room.Status.Length > 0)
-                ImGui.TextWrapped(room.Status);
-            foreach (var player in room.Players)
-            {
-                var name = player.Alias ?? $"Slot {player.Player}";
-                var goal = player.GoalReached ? " · Goal reached" : "";
-                ImGui.TextWrapped($"Team {player.Team + 1} · {name} · {player.Game} · {player.Checked}/{player.Total}{goal}");
-            }
-            if (room.Players.Length == 0 && tracker.Active)
-            {
-                foreach (var (member, game, goalReached) in tracker.RoomPlayers)
-                {
-                    var name = string.IsNullOrEmpty(member.Alias) ? member.Name : member.Alias;
-                    var goal = goalReached ? " · Goal reached" : "";
-                    ImGui.TextWrapped($"Team {member.Team + 1} · {name} · {game}{goal}");
-                }
-            }
-        }
-
-        if (tracker.Seed is not { } seed)
+        if (plugin.Tracker.TrackerLink != null)
             return;
-
-        ImGui.Separator();
-        var completed = seed.Checks.Count(check => tracker.IsChecked(check.Id));
-        ImGui.TextUnformatted($"{completed}/{seed.Checks.Length} checks");
-        var job = plugin.Job;
-        var track = plugin.ActiveJobTrack;
-        if (job.Length != 0)
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Web tracker");
+        trackerLink ??= config.TrackerUrl;
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##Tracker link", "Optional tracker link", ref trackerLink, 512);
+        if (ImGui.Button("Apply tracker link"))
         {
-            var cap = tracker.JobCap(track);
-            var status = cap == 0 ? "Locked in this seed" : $"{tracker.JobFamilyLabel(track)} cap {cap}";
-            ImGui.TextUnformatted($"{job} level {plugin.Level} · {status}");
+            config.TrackerUrl = trackerLink.Trim();
+            config.Save();
         }
-        if (ImGui.CollapsingHeader("Received items"))
-        {
-            foreach (var (id, _) in seed.Items.Where(item => tracker.HasItem(item.Key)))
-                ImGui.TextUnformatted($"{tracker.ItemName(id)} ×{tracker.CountItem(id)}");
-        }
-
-        ImGui.InputText("Search checks", ref checkFilter, 128);
-        if (seed.SyncedDuties)
-            ImGui.TextUnformatted("Duty bosses require level sync.");
-        if (!plugin.FateDetectionAvailable)
-            ImGui.TextWrapped("FATE detection is unavailable for this game build.");
-
-        var any = false;
-        foreach (var check in plugin.DoableChecks())
-        {
-            var name = tracker.LocationName(check);
-            if (checkFilter.Length > 0 &&
-                !name.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
-                !check.Zone.Contains(checkFilter, StringComparison.OrdinalIgnoreCase) &&
-                !tracker.JobLabel(check).Contains(checkFilter, StringComparison.OrdinalIgnoreCase))
-                continue;
-            ImGui.TextUnformatted($"{name} · {check.Zone}");
-            any = true;
-        }
-        if (!any)
-            ImGui.TextWrapped(checkFilter.Length == 0
-                ? "No checks available on this job at your current level."
-                : "No available checks match your search.");
     }
 }
