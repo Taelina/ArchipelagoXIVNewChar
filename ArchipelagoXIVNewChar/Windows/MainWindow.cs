@@ -266,17 +266,20 @@ internal sealed class MainWindow : Window
     {
         var tracker = plugin.Tracker;
         var unlocks = seed.Items.Keys.Where(id => tracker.HasItem(id) && tracker.IsUnlock(id))
-            .Select(id => (Name: tracker.ItemName(id), Count: tracker.CountItem(id)))
+            .Select(id => (Name: tracker.ItemName(id), Count: tracker.CountItem(id).ToString()))
             .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         if (unlocks.Length == 0)
         {
             ImGui.TextDisabled("No unlocks received yet.");
             return;
         }
-        if (!ImGui.BeginTable("Received unlocks", 2, ListFlags))
+        var cellPadding = ImGui.GetStyle().CellPadding.X;
+        var countWidth = MathF.Max(ImGui.CalcTextSize("Count").X,
+            unlocks.Max(item => ImGui.CalcTextSize(item.Count).X)) + 2 * cellPadding;
+        if (!ImGui.BeginTable("Received unlocks", 2, ListFlags | ImGuiTableFlags.PadOuterX))
             return;
         ImGui.TableSetupColumn("Unlock", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Count", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Count").X);
+        ImGui.TableSetupColumn("Count", ImGuiTableColumnFlags.WidthFixed, countWidth);
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableHeadersRow();
         foreach (var (name, count) in unlocks)
@@ -285,7 +288,7 @@ internal sealed class MainWindow : Window
             ImGui.TableNextColumn();
             WrappedText(name);
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(count.ToString());
+            ImGui.TextUnformatted(count);
         }
         ImGui.EndTable();
     }
