@@ -59,9 +59,9 @@ The full routes randomize modeled region access, the native Duty Finder unlock c
 
 Full ARR seeds include the opening MSQ branch of the selected class and all eligible ARR class/job quests. Choose the MSQ Grand Company branch with `grand_company` (`maelstrom`, `twin_adder`, or `immortal_flames`). Set `fishing: false` to omit the Fisher track and its quests. A class and its upgrades share one cap, including Arcanist, Summoner, and Scholar. Quest rows and native predecessors come from the [FFXIV game-data sheets](https://github.com/xivapi/ffxiv-datamining/tree/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en).
 
-The tracker detects quests, native Duty Finder unlocks, main Aetheryte attunements, FATE rewards, personal item production, and boss encounters. Stay connected for attunements, FATEs, crafting, gathering, fishing, and boss clears. Quests and native dungeon access can be recovered after reconnect once their Archipelago gates open.
+The tracker detects quests, native Duty Finder unlocks, main Aetheryte attunements, FATE rewards, personal item production, and boss encounters. Stay connected for FATEs, crafting, gathering, fishing, and boss clears. Quests, native dungeon access, and previously attuned Aetherytes can be recovered after reconnect once their Archipelago gates open.
 
-The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. The Checks tab lists available checks across unlocked jobs and areas. The Jobs column shows which jobs currently meet each check's level and seed cap, and search accepts job abbreviations. The header shows the active job and its seed cap. The APWorld supplies job aliases and cap rules.
+The connected tracker requests Archipelago's data package for item and location names and follows live room packets for check and item updates. The Checks tab defaults to all available checks across unlocked jobs and areas. Use the job and category filters to narrow the list, or select **Current job** to follow the job you have equipped. The Jobs column shows which jobs meet each check's level and seed cap.
 
 Open **Room** in `/apxiv` to see players and goal statuses from the server automatically. If you connected using a hosted room page URL, the plugin also loads the room's web tracker and shows each player's check totals. A direct server address provides the player roster and goal statuses. To add check totals for a direct connection, enter the host's optional web tracker link under **Settings**. [WebHost room API](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/WebHostLib/api/room.py) · [Archipelago network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/docs/network%20protocol.md)
 
@@ -178,7 +178,7 @@ Each selected duty adds a native Duty Finder unlock check, one item for access t
 
 ## Crafting and gathering
 
-The catalog covers the eight crafting classes' recipes and the materials on mining and botany nodes through the selected cutoff. Listed gathering and fishing targets are specific to their source zone. Complete the item yourself on the listed class and in the listed zone while connected. The tracker uses successful synthesis, gathering, or fishing events. The usual job, region, and level gates apply.
+The catalog covers the eight crafting classes' recipes and the materials on mining and botany nodes through the selected cutoff. Listed gathering and fishing targets are specific to their source zone. Receive the corresponding job's first Archipelago unlock, then complete the item yourself on that class and in the listed zone while connected. The tracker uses successful synthesis, gathering, or fishing events. Region, permit, and level gates still apply.
 
 ```yaml
 FFXIV New Character:

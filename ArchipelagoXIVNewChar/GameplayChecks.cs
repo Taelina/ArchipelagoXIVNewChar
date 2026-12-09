@@ -68,6 +68,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
     private Seed? attunementSeed;
     private (uint Territory, uint Aetheryte, long Check)[] activeAttunements = [];
     private readonly HashSet<uint> unlockedAetherytes = new();
+    private readonly HashSet<long> savedAttunements = new();
 
     public bool FateDetectionAvailable => fateHook != null;
     public bool HasDutySync => dutySynced ?? player.IsLevelSynced;
@@ -224,6 +225,7 @@ internal sealed unsafe class GameplayChecks : IDisposable
             attunementCharacter = character;
             attunementSeed = seed;
             unlockedAetherytes.Clear();
+            savedAttunements.Clear();
             if (seed is null)
             {
                 activeAttunements = [];
@@ -235,10 +237,13 @@ internal sealed unsafe class GameplayChecks : IDisposable
             var legacy = LegacyAttunements.Where(entry => seed.Checks.Any(check =>
                 check.Id == entry.Check && check.Kind == "attunement" && check.AetheryteId == 0));
             activeAttunements = mapped.Concat(legacy).ToArray();
-            foreach (var (_, aetheryte, _) in activeAttunements)
+            foreach (var (_, aetheryte, check) in activeAttunements)
             {
                 if (readAttunement?.Invoke(aetheryte) ?? state->IsAetheryteUnlocked(aetheryte))
+                {
                     unlockedAetherytes.Add(aetheryte);
+                    savedAttunements.Add(check);
+                }
             }
             return;
         }
@@ -249,6 +254,23 @@ internal sealed unsafe class GameplayChecks : IDisposable
                 (readAttunement?.Invoke(aetheryte) ?? state->IsAetheryteUnlocked(aetheryte)) &&
                 unlockedAetherytes.Add(aetheryte))
                 Report(check, "attunement");
+        }
+    }
+
+    public void ReconcileAttunements(Seed seed)
+    {
+        var tracker = plugin.Tracker;
+        var character = plugin.Character;
+        if (attunementCharacter != character || !ReferenceEquals(attunementSeed, seed))
+            return;
+
+        foreach (var check in seed.Checks)
+        {
+            if (!savedAttunements.Contains(check.Id) || tracker.IsChecked(check.Id) || tracker.IsPending(check.Id))
+                continue;
+            if (seed.Regions?.TryGetValue(check.Zone, out var zoneKey) == true && !tracker.HasItem(zoneKey))
+                continue;
+            tracker.Report(check, character);
         }
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -17,6 +18,9 @@ internal sealed class MainWindow : Window
     private readonly Plugin plugin;
     private string password = "";
     private string checkFilter = "";
+    private string? checkJobFilter;
+    private string? checkCategoryFilter;
+    private bool currentJobOnly;
     private string? trackerLink;
 
     public MainWindow(Plugin plugin) : base("Archipelago XIV###FFXIV Archipelago")
@@ -189,12 +193,33 @@ internal sealed class MainWindow : Window
 
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##Search checks", "Search checks, locations, or jobs", ref checkFilter, 128);
+
+        var available = plugin.DoableChecks().ToArray();
+        if (ImGui.BeginTable("Check filters", 3, ImGuiTableFlags.SizingStretchProp))
+        {
+            ImGui.TableSetupColumn("Job", ImGuiTableColumnFlags.WidthStretch, 1);
+            ImGui.TableSetupColumn("Category", ImGuiTableColumnFlags.WidthStretch, 1);
+            ImGui.TableSetupColumn("Current job", ImGuiTableColumnFlags.WidthFixed);
+            ImGui.TableNextColumn();
+            ImGui.BeginDisabled(currentJobOnly);
+            DrawCheckFilter("##CheckJob", "All jobs", ref checkJobFilter, available.SelectMany(entry => entry.Jobs));
+            ImGui.EndDisabled();
+            ImGui.TableNextColumn();
+            DrawCheckFilter("##CheckCategory", "All categories", ref checkCategoryFilter, seed.Checks.Select(CheckCategory));
+            ImGui.TableNextColumn();
+            ImGui.Checkbox("Current job", ref currentJobOnly);
+            ImGui.EndTable();
+        }
+
         if (seed.SyncedDuties)
             ImGui.TextDisabled("Sync required for duty bosses");
         if (!plugin.FateDetectionAvailable && seed.Checks.Any(check => check.Kind == "fate"))
             ImGui.TextDisabled("FATE detection unavailable");
 
-        var checks = plugin.DoableChecks()
+        var selectedJob = currentJobOnly ? job : checkJobFilter;
+        var checks = available
+            .Where(entry => selectedJob == null || entry.Jobs.Contains(selectedJob))
+            .Where(entry => checkCategoryFilter == null || CheckCategory(entry.Check) == checkCategoryFilter)
             .Select(entry => (Name: tracker.LocationName(entry.Check), entry.Check, entry.Jobs))
             .Where(entry => checkFilter.Length == 0 || MatchesFilter(entry.Name) ||
                 MatchesFilter(entry.Check.Zone) || entry.Jobs.Any(MatchesFilter) ||
@@ -202,9 +227,9 @@ internal sealed class MainWindow : Window
             .ToArray();
         if (checks.Length == 0)
         {
-            ImGui.TextWrapped(checkFilter.Length == 0
+            ImGui.TextWrapped(available.Length == 0
                 ? "No checks available yet."
-                : "No available checks match your search.");
+                : "No available checks match your filters.");
             return;
         }
 
@@ -236,6 +261,21 @@ internal sealed class MainWindow : Window
             }
         }
         ImGui.EndTable();
+    }
+
+    private static void DrawCheckFilter(string id, string all, ref string? selected, IEnumerable<string> options)
+    {
+        ImGui.SetNextItemWidth(-1);
+        if (!ImGui.BeginCombo(id, selected ?? all))
+            return;
+        if (ImGui.Selectable(all, selected == null))
+            selected = null;
+        foreach (var option in options.Distinct().Order(StringComparer.Ordinal))
+        {
+            if (ImGui.Selectable(option, selected == option))
+                selected = option;
+        }
+        ImGui.EndCombo();
     }
 
     private static string CheckCategory(Check check) => check.Kind switch

@@ -609,9 +609,11 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         if (check.AnyChecks is { Length: > 0 } alternatives &&
             !alternatives.Any(id => IsChecked(id) || IsPending(id)))
             return "Needs one of the preceding checks";
-        var hasCap = check.JobTracks is { Length: > 0 } tracks
-            ? tracks.Any(track => JobCap(track) >= check.Level)
-            : JobCap(check.Job) >= check.Level;
+        var hasCap = check.Kind is "craft" or "gather" or "fish"
+            ? JobCap(check.Job) >= Math.Max(1, check.Level)
+            : check.JobTracks is { Length: > 0 } tracks
+                ? tracks.Any(track => JobCap(track) >= check.Level)
+                : JobCap(check.Job) >= check.Level;
         if (!hasCap)
             return $"Needs {JobLabel(check)} cap {check.Level}";
         return null;

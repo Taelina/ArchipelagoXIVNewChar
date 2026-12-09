@@ -229,6 +229,7 @@ public sealed class Plugin : IDalamudPlugin
                 dutyUnlocked(check.GameInstance))
                 Tracker.Report(check, Character);
         }
+        gameplayChecks.ReconcileAttunements(seed);
 
         var zone = Zone;
         var job = Job;
@@ -335,8 +336,9 @@ public sealed class Plugin : IDalamudPlugin
         if (Level < check.Level)
             return $"Requires level {check.Level}.";
         var cap = Tracker.JobCap(ActiveJobTrack);
-        if (cap < check.Level)
-            return $"Needs {Tracker.JobFamilyLabel(ActiveJobTrack)} cap {check.Level}.";
+        var requiredCap = Math.Max(1, check.Level);
+        if (cap < requiredCap)
+            return $"Needs {Tracker.JobFamilyLabel(ActiveJobTrack)} cap {requiredCap}.";
         if (Configuration.ValidateLevel && Level > cap)
             return $"Current level exceeds the cap of {cap}.";
         var wrongLocation = check.Kind == "boss" && check.GameDuty != 0

@@ -479,6 +479,10 @@ class FFXIVWorld(World):
             self.add_production_checks(salt, story)
         self.job_caps = {}
         for check in self.checks:
+            if check["kind"] in PRODUCTION_KINDS:
+                unlock = ITEMS[JOB_ITEMS[check["job"]]]
+                if unlock not in check["items"]:
+                    check["items"].append(unlock)
             for job in check.get("job_tracks", (check["job"],)):
                 self.job_caps[job] = max(self.job_caps.get(job, 0), check["level"])
         self.job_items = {job: ITEMS[JOB_ITEMS[job]] for job in self.job_caps}

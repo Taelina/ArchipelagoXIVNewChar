@@ -167,7 +167,7 @@ public sealed class GameplayTests
              Check(0xFF1402, "attunement"), Check(2, "fate") with { TerritoryId = 129 }, Check(3, "fate")]);
         game.Attunements.Add(8);
         game.Tick();
-        Assert.False(tracker.IsPending(0xFF1402));
+        Assert.True(tracker.IsPending(0xFF1402));
         game.Attunements.Add(10);
         game.Territory = 130;
         game.Tick();
@@ -182,6 +182,65 @@ public sealed class GameplayTests
         Assert.False(tracker.IsPending(3));
         game.Fate(22, 200);
         Assert.True(tracker.IsPending(3));
+    }
+
+    [Fact]
+    public async Task RestoresSavedAttunementsAcrossZonesWhenSeedGatesOpen()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Job = 3;
+        game.Attunements.UnionWith([10, 11, 12]);
+        await room.Seed(tracker,
+            [Check(1, "attunement") with { Zone = "Gridania", TerritoryId = 132, AetheryteId = 10 },
+             Check(2, "attunement") with { TerritoryId = 135, AetheryteId = 11 },
+             Check(3, "attunement") with { TerritoryId = 135, AetheryteId = 12 },
+             Check(4, "attunement") with { TerritoryId = 135, AetheryteId = 13 }]);
+        await room.Send("""[{"cmd":"RoomUpdate","checked_locations":[3]}]""");
+        await room.Pump(tracker, () => tracker.IsChecked(3));
+        game.Scan();
+        Assert.False(tracker.IsPending(1));
+        Assert.True(tracker.IsPending(2));
+        Assert.False(tracker.IsPending(3));
+        Assert.False(tracker.IsPending(4));
+
+        await room.Items(20);
+        await room.Pump(tracker, () => tracker.HasItem(20));
+        game.Scan();
+        Assert.True(tracker.IsPending(1));
+        await room.Send("""[{"cmd":"RoomUpdate","checked_locations":[1,2,3]}]""");
+        await room.Pump(tracker, () => tracker.IsChecked(1));
+        game.Scan();
+        Assert.All(new long[] { 1, 2, 3, 4 }, id => Assert.False(tracker.IsPending(id)));
+    }
+
+    [Fact]
+    public async Task EachProductionActionRequiresItsOwnSeedJobUnlockEvenWithLevelValidationDisabled()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Config.ValidateLevel = false;
+        await room.Seed(tracker,
+            [Check(1, "craft", "CUL") with { Level = 0, ItemId = 4847 },
+             Check(2, "gather", "MIN") with { Level = 0, ItemId = 4847 }],
+            jobCapItems: new() { ["CUL"] = 11, ["MIN"] = 50 });
+        game.Job = 3;
+        game.Log(1156, 4847);
+        Assert.False(tracker.IsPending(1));
+        await room.Items(11);
+        await room.Pump(tracker, () => tracker.HasItem(11));
+        game.Log(1156, 4847);
+        Assert.True(tracker.IsPending(1));
+
+        game.Job = 7;
+        game.Log(1049, 4847);
+        Assert.False(tracker.IsPending(2));
+        await room.Items(11, 50);
+        await room.Pump(tracker, () => tracker.HasItem(50));
+        game.Log(1049, 4847);
+        Assert.True(tracker.IsPending(2));
     }
 
     [Fact]

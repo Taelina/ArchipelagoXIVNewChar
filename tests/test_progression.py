@@ -701,6 +701,9 @@ class ProgressionTests(unittest.TestCase):
                 self.setup_world(goal=goal)
                 self.world.create_items()
                 state = self.multiworld.get_all_state()
+                for check in self.world.checks:
+                    if check["kind"] in PRODUCTION_KINDS:
+                        self.assertIn(ITEMS[JOB_ITEMS[check["job"]]], check["items"])
                 tin = next(check for check in self.world.checks if check["name"] == "Gather Tin Ore (Western Thanalan)")
                 location = self.world.locations[tin["id"]]
                 self.assertTrue(location.can_reach(state))
@@ -711,6 +714,13 @@ class ProgressionTests(unittest.TestCase):
                     for _ in range(amount):
                         blocked.remove(self.world.create_item(name))
                     self.assertFalse(location.can_reach(blocked), name)
+                salt = self.world.locations[BASE_ID + 7]
+                self.assertTrue(salt.can_reach(state))
+                for _ in range(state.count(CUL, 1)):
+                    state.remove(self.world.create_item(CUL))
+                self.assertFalse(salt.can_reach(state))
+                state.collect(self.world.create_item(CUL))
+                self.assertTrue(salt.can_reach(state))
 
     def test_arr_item_checks_progression_option_applies_to_local_and_remote_advancement(self):
         for goal in ("ultima_weapon", "pre_heavensward"):

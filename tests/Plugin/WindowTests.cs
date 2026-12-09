@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Numerics;
+using System.Reflection;
 using ArchipelagoXIVNewChar.Windows;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures.TextureWraps;
@@ -181,6 +182,47 @@ public sealed class WindowTests
         Assert.Contains("Jobs", labels);
         Assert.Contains("GLA / MRD", labels);
         Assert.Contains("CUL", game.Plugin.DoableChecks().Single(entry => entry.Check.Id == 4).Jobs);
+    }
+
+    [Fact]
+    public async Task CheckFiltersCombineAndCurrentJobFollowsJobChanges()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.UnlockedJobLevels[1] = 5;
+        game.UnlockedJobLevels[3] = 5;
+        await room.Seed(tracker,
+            [new(1, "Opening", "quest", game.Zone, 1, "MRD", [], []),
+             new(2, "Table Salt", "craft", game.Zone, 1, "CUL", [], [])], received: [11]);
+        var window = new MainWindow(game.Plugin);
+        string Render() => RenderText(() => window.DrawChecks(tracker.Seed!));
+        void Set(string field, object? value) =>
+            typeof(MainWindow).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
+
+        var initial = Render();
+        Assert.Contains("All jobs", initial);
+        Assert.Contains("All categories", initial);
+        Assert.Contains("Current job", initial);
+        Assert.Contains("Opening", initial);
+        Assert.Contains("Table Salt", initial);
+
+        Set("checkJobFilter", "CUL");
+        Assert.DoesNotContain("Opening", Render());
+        Assert.Contains("Table Salt", Render());
+        Set("checkCategoryFilter", "MSQ");
+        Assert.Contains("No available checks match your filters", Render());
+
+        Set("currentJobOnly", true);
+        Assert.Contains("Opening", Render());
+        Assert.DoesNotContain("Table Salt", Render());
+        game.Job = 3;
+        Assert.Contains("No available checks match your filters", Render());
+        Set("checkCategoryFilter", null);
+        Assert.Contains("Table Salt", Render());
+        Set("currentJobOnly", false);
+        Assert.DoesNotContain("Opening", Render());
+        Assert.Contains("Table Salt", Render());
     }
 
     [Theory]

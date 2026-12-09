@@ -92,7 +92,7 @@ internal sealed class PluginHarness : IDisposable
         DalamudFixture.SetService("Objects", Service<IObjectTable>((name, _) => name == "GetEnumerator"
             ? Actors.GetEnumerator() : throw new NotSupportedException(name)));
         Plugin = new Plugin(new() { [1] = ("MRD", 1), [2] = ("WAR", 1), [3] = ("CUL", 3), [4] = ("BLU", 4),
-                [5] = ("GLA", 5), [6] = ("PLD", 5) },
+                [5] = ("GLA", 5), [6] = ("PLD", 5), [7] = ("MIN", 7) },
             () => Level, () => Zone, Quests.Contains, DutyUnlocks.Contains, Attunements.Contains, _ => Queue,
             trapHandler, id => UnlockedJobLevels.GetValueOrDefault(id));
     }
