@@ -137,7 +137,7 @@ public sealed class TrackerTests
         await using var room = new RoomServer();
         await room.Seed(game.Plugin.Tracker, [], viaRoomPage: true);
         Assert.EndsWith($"/ap/tracker/{RoomServer.TrackerId}", game.Plugin.Tracker.TrackerLink);
-        Assert.Equal("", game.Config.TrackerUrl);
+        Assert.False(game.Plugin.Tracker.CanRequestRoomProgress);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (game.Plugin.RoomTracker.Players.Length == 0)
         {
@@ -146,6 +146,33 @@ public sealed class TrackerTests
         }
         Assert.Equal(new PlayerProgress(0, 1, null, "FFXIV New Character", 2, 10, false),
             Assert.Single(game.Plugin.RoomTracker.Players));
+    }
+
+    [Fact]
+    public async Task DirectConnectionsAutomaticallyRequestAndShowTeamCheckTotals()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker, [], advertisePlayers: true);
+        var request = await room.Receive(tracker, "Say");
+        Assert.Equal("!status", request.GetProperty("text").GetString());
+        Assert.False(tracker.RoomProgressRefreshReady);
+        await room.Send("""
+            [{"cmd":"RoomUpdate","players":[{"team":0,"slot":1,"alias":"Player","name":"Player"},
+              {"team":0,"slot":2,"alias":"Miner has Ore (Second)","name":"Second"},
+              {"team":1,"slot":2,"alias":"Miner has Ore (Second)","name":"Second"}]},
+             {"cmd":"PrintJSON","type":"CommandResult","data":[{"text":"Player Status on team 0:\nPlayer has 1 connection. (9/90)\n"},
+              {"text":"Miner has Ore (Second) has 0 connections and has finished. (23/40)"}]},
+             {"cmd":"PrintJSON","type":"Chat","data":[{"text":"Player Status on team 0:\nMiner has Ore (Second) has 1 connection. (0/40)"}]},
+             {"cmd":"PrintJSON","type":"CommandResult","data":[{"text":"Player Status on team 1:\nMiner has Ore (Second) has 1 connection. (0/40)"}]},
+             {"cmd":"SetReply","key":"_read_client_status_0_1","value":30}]
+            """);
+        await room.Pump(tracker, () => tracker.GetRoomRows([]).Any(player => player.Name == "Player" && player.GoalReached));
+        Assert.Collection(tracker.GetRoomRows([]),
+            row => Assert.Equal(new RoomPlayerRow("Player", "FFXIV New Character", 0, 0, 0, true), row),
+            row => Assert.Equal(new RoomPlayerRow("Miner has Ore (Second)", "Other Game", 0, 23, 40, true), row),
+            row => Assert.Equal(new RoomPlayerRow("Miner has Ore (Second)", "Other Game", 1, null, null, false), row));
     }
 
     [Fact]

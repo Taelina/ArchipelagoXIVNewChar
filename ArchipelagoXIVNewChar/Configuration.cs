@@ -13,7 +13,6 @@ public class Configuration : IPluginConfiguration
     public string ClientId { get; set; } = Guid.NewGuid().ToString();
     public bool ValidateLevel { get; set; } = true;
     public bool ShowTrapImages { get; set; } = true;
-    public string TrackerUrl { get; set; } = "";
     public Dictionary<string, ulong> Characters { get; set; } = new();
     public Dictionary<string, HashSet<long>> PendingChecks { get; set; } = new();
     public Dictionary<string, int> TrapCursors { get; set; } = new();

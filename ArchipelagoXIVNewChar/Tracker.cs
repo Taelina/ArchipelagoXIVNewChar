@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ArchipelagoXIVNewChar;
 
@@ -49,6 +50,7 @@ internal sealed record JobCapRule(long Item, int StartingCap, int FirstUnlockCap
 internal sealed record RoomMember(int Team, int Slot, string Alias, string Name);
 internal sealed record RoomSlot(string Game, int Type);
 internal sealed record RoomPlayerRow(string Name, string Game, int Team, int? Checked, int? Total, bool GoalReached);
+internal sealed record RoomCheckTotal(int Checked, int Total, bool GoalReached);
 
 internal sealed record ItemChatMessage(string Player, string Action, string Item, string? Other = null,
     bool IsLevelCap = false);
@@ -58,6 +60,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
 {
     private const string Game = "FFXIV New Character";
     private const long LegacyFillerItemId = 0xFF1404;
+    private static readonly Regex RoomStatusLine = new(
+        @"^(?<name>.+) has [0-9]+ connections?(?: and (?<state>has finished|is ready))?\. \((?<checks>[0-9]+)/(?<total>[0-9]+)\)$");
     // Older slots only supplied the aliases present in their quest catalog.
     private static readonly Dictionary<string, string> BaseClassByUpgrade = new()
     {
@@ -93,6 +97,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private RoomMember[] roomMembers = [];
     private Dictionary<int, RoomSlot> roomSlots = new();
     private readonly Dictionary<string, int> roomStatuses = new();
+    private readonly Dictionary<int, RoomCheckTotal> roomCheckTotals = new();
+    private DateTime nextRoomProgressRequest;
     private readonly Dictionary<string, Dictionary<long, string>> otherItemNames = new();
     private readonly Dictionary<string, List<(long Item, int Recipient)>> pendingSends = new();
     private int connectedTeam;
@@ -103,6 +109,9 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     public bool Active => connection != null;
     public Uri? ConnectionAddress => connection?.Address;
     public string? TrackerLink => Seed == null ? null : connection?.TrackerLink;
+    public bool CanRequestRoomProgress => Active && Seed != null && TrackerLink == null &&
+        roomMembers.Any(member => member.Team == connectedTeam && member.Slot != connectedSlot);
+    public bool RoomProgressRefreshReady => DateTime.UtcNow >= nextRoomProgressRequest;
     public IEnumerable<(RoomMember Member, string Game, bool GoalReached)> RoomPlayers =>
         roomMembers.Select(member => (member, roomSlots.GetValueOrDefault(member.Slot)?.Game ?? "",
             roomStatuses.GetValueOrDefault(StatusKey(member)) == 30));
@@ -136,17 +145,26 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         foreach (var ((team, slotId), (member, game, goalReached)) in roster.OrderBy(entry => entry.Key))
         {
             var progress = web[(team, slotId)].FirstOrDefault();
+            var totals = team == connectedTeam ? roomCheckTotals.GetValueOrDefault(slotId) : null;
             var local = seed != null && team == connectedTeam && slotId == connectedSlot;
             var name = !string.IsNullOrWhiteSpace(member.Alias) ? member.Alias
                 : !string.IsNullOrWhiteSpace(member.Name) ? member.Name
                 : local ? PlayerName(slotId) : $"Slot {slotId}";
             var reached = roomStatuses.TryGetValue(StatusKey(member), out var status)
                 ? status == 30
-                : goalReached || progress?.GoalReached == true;
+                : goalReached || totals?.GoalReached == true || progress?.GoalReached == true;
             yield return new RoomPlayerRow(name, game.Length > 0 ? game : progress?.Game ?? "", team,
-                local ? checkedLocations.Count : progress?.Checked,
-                local ? seed!.Checks.Length : progress?.Total, reached);
+                local ? checkedLocations.Count : totals?.Checked ?? progress?.Checked,
+                local ? seed!.Checks.Length : totals?.Total ?? progress?.Total, reached);
         }
+    }
+
+    public void RequestRoomProgress()
+    {
+        // MultiServer broadcasts the command in chat, so only join and explicit refresh send it.
+        if (CanRequestRoomProgress && RoomProgressRefreshReady &&
+            connection!.Send(new { cmd = "Say", text = "!status" }))
+            nextRoomProgressRequest = DateTime.UtcNow.AddSeconds(15);
     }
 
     public bool IsJobAllowed(string job) => Seed?.AllowedJobs?.Contains(job) ?? true;
@@ -280,6 +298,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         roomMembers = [];
         roomSlots.Clear();
         roomStatuses.Clear();
+        roomCheckTotals.Clear();
+        nextRoomProgressRequest = DateTime.MinValue;
         otherItemNames.Clear();
         pendingSends.Clear();
         responseDeadline = null;
@@ -411,9 +431,13 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 }
                 break;
             case "PrintJSON":
-                if (Seed != null && announceItem != null &&
-                    packet.TryGetProperty("type", out var messageType) && messageType.GetString() == "ItemSend")
-                    HandleItemSend(packet);
+                if (Seed != null && packet.TryGetProperty("type", out var messageType))
+                {
+                    if (messageType.GetString() == "CommandResult")
+                        UpdateRoomProgress(packet);
+                    else if (messageType.GetString() == "ItemSend" && announceItem != null)
+                        HandleItemSend(packet);
+                }
                 break;
             case "ConnectionRefused":
                 var reasons = packet.GetProperty("errors").EnumerateArray().Select(error => error.GetString() switch
@@ -487,6 +511,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                     connection!.Send(new { cmd = "SetNotify", keys = statusKeys });
                     connection.Send(new { cmd = "Get", keys = statusKeys });
                 }
+                RequestRoomProgress();
                 break;
             case "ReceivedItems":
                 var index = packet.GetProperty("index").GetInt32();
@@ -594,6 +619,33 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var status) &&
             roomMembers.Any(member => StatusKey(member) == key))
             roomStatuses[key] = status;
+    }
+
+    private void UpdateRoomProgress(JsonElement packet)
+    {
+        if (!packet.TryGetProperty("data", out var parts) || parts.ValueKind != JsonValueKind.Array)
+            return;
+        var text = string.Concat(parts.EnumerateArray()
+            .Where(part => part.ValueKind == JsonValueKind.Object && part.TryGetProperty("text", out var value) &&
+                           value.ValueKind == JsonValueKind.String)
+            .Select(part => part.GetProperty("text").GetString()));
+        var lines = text.Split('\n', StringSplitOptions.TrimEntries);
+        if (lines[0] != $"Player Status on team {connectedTeam}:")
+            return;
+
+        var teammates = roomMembers.Where(member => member.Team == connectedTeam)
+            .ToLookup(member => string.IsNullOrEmpty(member.Alias) ? member.Name : member.Alias);
+        roomCheckTotals.Clear();
+        foreach (var line in lines.Skip(1))
+        {
+            var match = RoomStatusLine.Match(line);
+            if (!match.Success || !int.TryParse(match.Groups["checks"].Value, out var checks) ||
+                !int.TryParse(match.Groups["total"].Value, out var total) || checks > total)
+                continue;
+            var candidates = teammates[match.Groups["name"].Value];
+            if (candidates.Count() == 1)
+                roomCheckTotals[candidates.First().Slot] = new(checks, total, match.Groups["state"].Value == "has finished");
+        }
     }
 
     private static Dictionary<long, string> ReadNames(JsonElement names) => names.EnumerateObject()

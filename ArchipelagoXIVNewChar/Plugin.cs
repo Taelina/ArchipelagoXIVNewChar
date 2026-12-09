@@ -166,7 +166,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         gameplayChecks.Update();
         Tracker.Update(Character);
-        RoomTracker.Update(Tracker.TrackerLink ?? Configuration.TrackerUrl);
+        RoomTracker.Update(Tracker.TrackerLink ?? "");
         if (!trapMemes.IsBusy)
         {
             previewTrapActive = Interlocked.Exchange(ref previewTrapRequested, 0) != 0;

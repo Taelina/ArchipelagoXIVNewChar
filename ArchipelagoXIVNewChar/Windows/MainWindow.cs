@@ -21,7 +21,6 @@ internal sealed class MainWindow : Window
     private string? checkJobFilter;
     private string? checkCategoryFilter;
     private bool currentJobOnly;
-    private string? trackerLink;
 
     public MainWindow(Plugin plugin) : base("Archipelago XIV###FFXIV Archipelago")
     {
@@ -377,6 +376,13 @@ internal sealed class MainWindow : Window
     {
         var tracker = plugin.Tracker;
         var web = plugin.RoomTracker;
+        if (tracker.CanRequestRoomProgress)
+        {
+            ImGui.BeginDisabled(!tracker.RoomProgressRefreshReady);
+            if (ImGui.Button("Refresh totals"))
+                tracker.RequestRoomProgress();
+            ImGui.EndDisabled();
+        }
         var players = tracker.GetRoomRows(web.Players).ToArray();
         if (players.Length == 0)
         {
@@ -434,18 +440,5 @@ internal sealed class MainWindow : Window
         if (ImGui.Button("Test meme trap"))
             plugin.PreviewTrap();
         ImGui.EndDisabled();
-
-        if (plugin.Tracker.TrackerLink != null)
-            return;
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Web tracker");
-        trackerLink ??= config.TrackerUrl;
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##Tracker link", "Optional tracker link", ref trackerLink, 512);
-        if (ImGui.Button("Apply tracker link"))
-        {
-            config.TrackerUrl = trackerLink.Trim();
-            config.Save();
-        }
     }
 }
