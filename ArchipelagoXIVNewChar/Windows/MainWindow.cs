@@ -219,9 +219,11 @@ internal sealed class MainWindow : Window
         var checks = available
             .Where(entry => selectedJob == null || entry.Jobs.Contains(selectedJob))
             .Where(entry => checkCategoryFilter == null || CheckCategory(entry.Check) == checkCategoryFilter)
-            .Select(entry => (Name: tracker.LocationName(entry.Check), entry.Check, entry.Jobs))
+            .Select(entry => (Name: tracker.LocationName(entry.Check), Zone: tracker.CheckRegionName(entry.Check),
+                entry.Check, entry.Jobs))
             .Where(entry => checkFilter.Length == 0 || MatchesFilter(entry.Name) ||
-                MatchesFilter(entry.Check.Zone) || entry.Jobs.Any(MatchesFilter) ||
+                MatchesFilter(entry.Check.Name) || MatchesFilter(entry.Zone) || MatchesFilter(entry.Check.Zone) ||
+                entry.Jobs.Any(MatchesFilter) ||
                 MatchesFilter(CheckCategory(entry.Check)))
             .ToArray();
         if (checks.Length == 0)
@@ -245,7 +247,7 @@ internal sealed class MainWindow : Window
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             ImGui.TextColored(Accent, category.Key);
-            foreach (var (name, check, jobs) in category)
+            foreach (var (name, zone, check, jobs) in category)
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
@@ -253,7 +255,7 @@ internal sealed class MainWindow : Window
                 ImGui.SameLine();
                 WrappedText(name);
                 ImGui.TableNextColumn();
-                WrappedText(check.Zone);
+                WrappedText(zone);
                 ImGui.TableNextColumn();
                 WrappedText(string.Join(" / ", jobs));
                 ImGui.TextDisabled($"Lv. {check.Level}");

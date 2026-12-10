@@ -86,6 +86,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private Dictionary<long, string> itemNames = new();
     private Dictionary<long, string> locationNames = new();
     private Dictionary<long, Check> checksById = new();
+    private Dictionary<string, uint> dutiesByName = new();
+    private Dictionary<long, string> regionsByItem = new();
     private string? roomSeed;
     private string? roomSlotKey;
     private int trapCursor;
@@ -108,6 +110,7 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     private int connectedSlot;
 
     public Seed? Seed { get; private set; }
+    internal GameNames? DisplayNames { get; set; }
     public string Status { get; private set; } = "Disconnected";
     public bool Active => connection != null;
     public Uri? ConnectionAddress => connection?.Address;
@@ -225,9 +228,27 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
     public bool IsChecked(long id) => checkedLocations.Contains(id);
     public bool IsPending(long id) => pending.Contains(id);
     public int CountItem(long id) => itemCounts.GetValueOrDefault(id);
-    public string ItemName(long id) => itemNames.GetValueOrDefault(id) ??
-        Seed?.Items.GetValueOrDefault(id) ?? $"Item {id}";
-    public string LocationName(Check check) => locationNames.GetValueOrDefault(check.Id) ?? check.Name;
+    public string ItemName(long id)
+    {
+        var name = itemNames.GetValueOrDefault(id) ?? Seed?.Items.GetValueOrDefault(id) ?? $"Item {id}";
+        if (DisplayNames == null || Seed == null)
+            return name;
+        if (regionsByItem.TryGetValue(id, out var region))
+            return RegionName(region);
+        return dutiesByName.TryGetValue(name, out var duty) ? RegionName(name, duty: duty) : name;
+    }
+
+    public string LocationName(Check check)
+    {
+        var name = locationNames.GetValueOrDefault(check.Id) ?? check.Name;
+        return DisplayNames?.CheckName(check, name) ?? name;
+    }
+
+    public string RegionName(string name, uint territory = 0, uint duty = 0) =>
+        DisplayNames?.Region(name, territory, duty) ?? name;
+
+    public string CheckRegionName(Check check) =>
+        RegionName(check.Zone, check.TerritoryId, check.Kind == "boss" ? check.GameDuty : 0);
 
     public static string DisplayAddress(string address) => address.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
         ? address[6..] : address;
@@ -291,6 +312,8 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
         itemNames = new();
         locationNames = new();
         checksById = new();
+        dutiesByName = new();
+        regionsByItem = new();
         received.Clear();
         itemCounts.Clear();
         checkedLocations.Clear();
@@ -501,6 +524,10 @@ internal sealed class Tracker(Configuration configuration, Action<string, bool>?
                 connectedSlot = packet.GetProperty("slot").GetInt32();
                 jobFamilyLabels.Clear();
                 checksById = seed.Checks.ToDictionary(check => check.Id);
+                dutiesByName = seed.Checks.Where(check => check.Kind == "boss" && check.GameDuty != 0)
+                    .GroupBy(check => check.Zone).ToDictionary(group => group.Key, group => group.First().GameDuty);
+                regionsByItem = seed.Regions?.GroupBy(region => region.Value)
+                    .ToDictionary(group => group.Key, group => group.First().Key) ?? new();
                 roomSlotKey = key;
                 trapCursor = configuration.TrapCursors.GetValueOrDefault(key);
                 UpdateChecked(checkedIds);

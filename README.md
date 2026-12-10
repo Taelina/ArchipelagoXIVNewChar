@@ -67,6 +67,8 @@ The connected tracker requests Archipelago's data package for item and location 
 
 The **Archipelago XIV** server-bar entry shows whether your current job and area are in logic. Hover over the diamond to see available checks in your current area or duty and which unlocked jobs can do them. Use `/apxiv` for the full list.
 
+The tracker uses your FFXIV client language for game names it can look up, including regions, quests, Aetherytes, duties, and crafting and gathering targets. Checks without a matching game name use the seed label. Check search accepts localized and original names.
+
 Open **Room** in `/apxiv` to see the server's roster, goal statuses, and check totals. A direct server connection requests your team's totals on join. **Refresh totals** updates that snapshot, and your own total updates as the server confirms checks. Archipelago echoes each totals request as `!status` in its chat. Connecting with a hosted room page also loads totals for other teams when the host provides them. [Archipelago server commands](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/MultiServer.py#L1128-L1143) · [WebHost room API](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/WebHostLib/api/room.py)
 
 [Battles and Duty Support](https://na.finalfantasyxiv.com/game_manual/dutysupport/) / [Ultima Weapon trial changes](https://na.finalfantasyxiv.com/lodestone/topics/detail/c73cd284013587066d8f9e697fab1db9f007372c/) / [Steps of Faith changes](https://na.finalfantasyxiv.com/lodestone/topics/detail/5130fef15f5ffc6a72fd818eb1843a592e39b93c)

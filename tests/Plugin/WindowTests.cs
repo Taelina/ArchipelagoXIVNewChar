@@ -13,6 +13,39 @@ namespace ArchipelagoXIVNewChar;
 public sealed class WindowTests
 {
     [Fact]
+    public async Task GameNamesLocalizeTrackerAndServerBarWhileChecksKeepTheirOriginalKeys()
+    {
+        using var game = new PluginHarness();
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        game.Zone = "Gridania";
+        tracker.DisplayNames = new GameNames((kind, id) => (kind, id) switch
+        {
+            (GameNameKind.Quest, 300) => ("Opening", "Ouverture"),
+            (GameNameKind.Aetheryte, 10) => ("Bentbranch Meadows", "Ranch de Brancharquée"),
+            (GameNameKind.Item, 4847) => ("Table Salt", "Sel de table"),
+            _ => (null, null),
+        }, name => name == "Gridania" ? "Gridania localisée" : null);
+        await room.Seed(tracker,
+            [new(1, "Opening (300)", "quest", "Gridania", 1, "MRD", [], [], QuestId: 300),
+             new(2, "Bentbranch Meadows Aetheryte", "attunement", "Gridania", 1, "MRD", [], [], AetheryteId: 10),
+             new(3, "Unknown quest", "quest", "Gridania", 1, "MRD", [], [], QuestId: 301)],
+            received: [20]);
+        var checks = RenderText(() => new MainWindow(game.Plugin).DrawChecks(tracker.Seed!));
+        Assert.Contains("Ouverture (300)", checks);
+        Assert.Contains("Gridania localisée", checks);
+        Assert.Contains("Ranch de Brancharquée", checks);
+        Assert.Contains("Unknown quest", checks);
+        game.Scan();
+        Assert.Contains("Ouverture (300)", game.ServerBarTooltip!.TextValue);
+        Assert.Null(game.Plugin.ReportBlocker(tracker.Seed!.Checks[0]));
+        Assert.Equal("Gridania", tracker.Seed.Checks[0].Zone);
+        Assert.Equal("Gridania localisée", tracker.ItemName(20));
+        Assert.Equal("Craft Sel de table", tracker.LocationName(
+            new Check(0xFF1407, "Craft Table Salt", "craft", "Gridania", 1, "CUL", [], [])));
+    }
+
+    [Fact]
     public void TrapPoolContainsAtLeastTwentyDistinctDirectImages()
     {
         var urls = TrapMemeOverlay.MemeUrls;

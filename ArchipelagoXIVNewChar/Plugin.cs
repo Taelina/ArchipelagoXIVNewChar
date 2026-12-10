@@ -112,6 +112,8 @@ public sealed class Plugin : IDalamudPlugin
         () => PlayerState.ClassJob.IsValid ? PlayerState.GetClassJobLevel(PlayerState.ClassJob.Value) : 0,
         ReadZone, IsQuestCompleted, IsDutyUnlocked)
     {
+        if (Data.Language != ClientLanguage.English)
+            Tracker.DisplayNames = GameNames.FromGameData(Data);
     }
 
     internal Plugin(Dictionary<uint, (string Code, uint Parent)> jobs, Func<int> readLevel, Func<string> readZone,
@@ -253,7 +255,8 @@ public sealed class Plugin : IDalamudPlugin
             (check.Kind == "attunement" && check.Zone == zone ||
              check.Kind == "boss" && dutyId != 0 && check.GameDuty == dutyId));
         if (seed.Regions?.TryGetValue(zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey))
-            warning = warning == null ? $"{zone} is locked." : $"{warning} {zone} is locked.";
+            warning = warning == null ? $"{Tracker.RegionName(zone)} is locked."
+                : $"{warning} {Tracker.RegionName(zone)} is locked.";
         else if (contentCheck != null && Tracker.Blocker(contentCheck) is { } contentWarning)
             warning = warning == null ? contentWarning : $"{warning} {contentWarning}";
 
@@ -280,7 +283,8 @@ public sealed class Plugin : IDalamudPlugin
         string? blocker = string.IsNullOrEmpty(job) || level == 0 ? "Waiting for your current job."
             : !Tracker.IsJobAllowed(job) || cap == 0 ? $"{job} is locked in this seed."
             : Configuration.ValidateLevel && level > cap ? $"{job} is over its level cap of {cap}."
-            : seed.Regions?.TryGetValue(zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey) ? $"{zone} is locked."
+            : seed.Regions?.TryGetValue(zone, out var zoneKey) == true && !Tracker.HasItem(zoneKey)
+                ? $"{Tracker.RegionName(zone, territory)} is locked."
             : null;
         if (blocker == null && dutyId != 0)
         {
@@ -295,7 +299,7 @@ public sealed class Plugin : IDalamudPlugin
                  !seed.Checks.Any(IsLocal))
             blocker = "This area is outside the seed.";
 
-        var lines = new List<string> { zone.Length == 0 ? "Archipelago" : zone };
+        var lines = new List<string> { zone.Length == 0 ? "Archipelago" : Tracker.RegionName(zone, territory, dutyId) };
         if (blocker != null)
             lines.Add(blocker);
         var local = synced ? DoableChecks().Where(entry => IsLocal(entry.Check)).ToArray() : [];
@@ -419,7 +423,7 @@ public sealed class Plugin : IDalamudPlugin
             ? Duty.ContentFinderCondition.RowId != check.GameDuty
             : check.TerritoryId != 0 ? ClientState.TerritoryType != check.TerritoryId : Zone != check.Zone;
         if (wrongLocation)
-            return $"Report from {check.Zone}.";
+            return $"Report from {Tracker.CheckRegionName(check)}.";
         return null;
     }
 

@@ -116,6 +116,7 @@ try {
 - Direct connections load team check totals on join, with a refresh button in the Room tab.
 - Multiplayer generation protects native job and duty unlock timing during fill and progression balancing, then mixes eligible rewards across worlds.
 - The server bar shows whether the active job and area are in logic. Hover for available local checks.
+- Game names in the tracker, server bar, and applicable item messages follow the client's language.
 - The trap pool contains 26 FFXIV memes. The popup varies in size and position.
 - ARR cap items label both the class and its job upgrades.
 - Use the matching APWorld to generate a seed.
