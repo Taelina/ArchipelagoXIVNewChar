@@ -46,6 +46,7 @@ internal sealed class PluginHarness : IDisposable
     public int Saves { get; private set; }
     public SeString? ServerBarText { get; private set; }
     public SeString? ServerBarTooltip { get; private set; }
+    public Action<DtrInteractionEvent>? ServerBarClick { get; private set; }
     public bool ServerBarRemoved { get; private set; }
     public static RowRef<ContentFinderCondition> DutyRef(uint id) => new(null!, id, null);
 
@@ -68,6 +69,7 @@ internal sealed class PluginHarness : IDisposable
             {
                 case "set_Text": ServerBarText = (SeString?)args[0]; break;
                 case "set_Tooltip": ServerBarTooltip = (SeString?)args[0]; break;
+                case "set_OnClick": ServerBarClick = (Action<DtrInteractionEvent>?)args[0]; break;
                 case "Remove": ServerBarRemoved = true; break;
                 default: throw new NotSupportedException(name);
             }

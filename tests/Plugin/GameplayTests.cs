@@ -1,6 +1,9 @@
+using System.Reflection;
+using ArchipelagoXIVNewChar.Windows;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.Gui.Dtr;
 using Lumina.Text.ReadOnly;
 using Xunit;
 
@@ -10,6 +13,20 @@ public sealed class GameplayTests
 {
     private static Check Check(long id, string kind, string job = "MRD", long[]? items = null, long[]? checks = null) =>
         new(id, $"Check {id}", kind, "Limsa Lominsa", 1, job, items ?? [], checks ?? []);
+
+    [Fact]
+    public void ClickingServerBarOpensTrackerAndKeepsItOpen()
+    {
+        using var game = new PluginHarness();
+        var field = typeof(Plugin).GetField("main", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var window = Assert.IsType<MainWindow>(field.GetValue(game.Plugin));
+        Assert.False(window.IsOpen);
+        var click = Assert.IsType<Action<DtrInteractionEvent>>(game.ServerBarClick);
+        click(default!);
+        Assert.True(window.IsOpen);
+        click(default!);
+        Assert.True(window.IsOpen);
+    }
 
     [Fact]
     public void RemovesServerBarEntryWhenPluginIsUnloaded()
