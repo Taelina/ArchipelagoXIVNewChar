@@ -21,6 +21,9 @@ internal sealed class MainWindow : Window
     private string? checkJobFilter;
     private string? checkCategoryFilter;
     private bool currentJobOnly;
+    private bool compact;
+    private Vector2 fullSize = new(720, 530);
+    private Vector2 compactSize = new(340, 310);
 
     public MainWindow(Plugin plugin) : base("Archipelago XIV###FFXIV Archipelago")
     {
@@ -64,6 +67,21 @@ internal sealed class MainWindow : Window
         ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(9, 5));
         try
         {
+            if (ImGui.SmallButton(compact ? "Expand tracker" : "Compact tracker"))
+            {
+                if (compact)
+                    compactSize = ImGui.GetWindowSize();
+                else
+                    fullSize = ImGui.GetWindowSize();
+                compact = !compact;
+                ImGui.SetWindowSize(compact ? compactSize : fullSize);
+            }
+            if (compact)
+            {
+                DrawCompact();
+                return;
+            }
+
             DrawConnection();
             if (plugin.Tracker.Active && plugin.Tracker.Seed is { } seed)
                 DrawTracker(seed);
@@ -75,6 +93,38 @@ internal sealed class MainWindow : Window
             ImGui.PopStyleVar(4);
             ImGui.PopStyleColor(8);
         }
+    }
+
+    internal void DrawCompact()
+    {
+        var tracker = plugin.Tracker;
+        var connected = tracker.Active && tracker.Status == "Connected";
+        ImGui.TextColored(connected ? Accent : Gold, connected ? "Connected" : "Disconnected");
+        ImGui.SameLine();
+        var logic = connected ? plugin.LogicStatus : "Logic unavailable";
+        ImGui.TextColored(logic == "In logic" ? Accent : Gold, logic);
+        ImGui.Separator();
+        if (!connected)
+        {
+            ImGui.TextDisabled("Connect to see available checks.");
+            return;
+        }
+
+        var checks = plugin.DoableChecks().OrderBy(entry => CheckCategory(entry.Check) == "MSQ" ? 0 : 1);
+        if (ImGui.BeginChild("Compact checklist", Vector2.Zero))
+        {
+            var any = false;
+            foreach (var (check, _) in checks)
+            {
+                any = true;
+                DrawCheckIcon(check.Kind);
+                ImGui.SameLine();
+                WrappedText(tracker.LocationName(check));
+            }
+            if (!any)
+                ImGui.TextDisabled("No checks available yet.");
+        }
+        ImGui.EndChild();
     }
 
     private void DrawConnection()

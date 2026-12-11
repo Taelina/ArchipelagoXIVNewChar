@@ -96,6 +96,36 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public async Task CompactTrackerShowsStatusAndOnlyDoableChecks()
+    {
+        using var game = new PluginHarness();
+        var window = new MainWindow(game.Plugin);
+        var offline = RenderText(window.DrawCompact);
+        Assert.Contains("Disconnected", offline);
+        Assert.Contains("Logic unavailable", offline);
+
+        await using var room = new RoomServer();
+        var tracker = game.Plugin.Tracker;
+        await room.Seed(tracker,
+            [new(1, "Available quest", "quest", game.Zone, 1, "MRD", [], [], QuestId: 301),
+             new(2, "Locked quest", "quest", game.Zone, 1, "MRD", [20], [], QuestId: 302),
+             new(3, "Finished quest", "quest", game.Zone, 1, "MRD", [], [], QuestId: 303)]);
+        tracker.Report(tracker.Seed!.Checks[2], game.Character);
+        game.Scan();
+        var online = RenderText(window.DrawCompact);
+        Assert.Contains("Connected", online);
+        Assert.Contains("In logic", online);
+        Assert.Contains("Available quest", online);
+        Assert.DoesNotContain("Locked quest", online);
+        Assert.DoesNotContain("Finished quest", online);
+        Assert.DoesNotContain("Players", online);
+
+        game.Level = 6;
+        game.Scan();
+        Assert.Contains("Out of logic", RenderText(window.DrawCompact));
+    }
+
+    [Fact]
     public async Task TrackerWindowDrawsOfflineAndWithASeed()
     {
         using var game = new PluginHarness();

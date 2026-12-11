@@ -57,6 +57,8 @@ public sealed class Plugin : IDalamudPlugin
     private bool previewTrapActive;
     private string? previousWarning;
     private string? serverBarLabel;
+    internal string LogicStatus => serverBarLabel is "In logic" or "Out of logic"
+        ? serverBarLabel : "Logic unavailable";
     private string? serverBarTooltip;
 
     internal Configuration Configuration { get; }
