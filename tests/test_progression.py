@@ -1,7 +1,8 @@
 """Run against Archipelago with the prototype APWorld installed."""
 
-import unittest
 from argparse import Namespace
+from collections import Counter
+import unittest
 
 from Options import OptionError
 from BaseClasses import CollectionState, ItemClassification, MultiWorld
@@ -88,17 +89,20 @@ class ProgressionTests(unittest.TestCase):
         self.placement = {
             BASE_ID + 1: CAP,
             BASE_ID + 2: CAP,
-            BASE_ID + 3: WEST,
             JOB_QUEST: CUL,
             DUTY_ACCESS: SASTASHA,
         }
         if goal == "prototype" and starting_class == "marauder":
-            openings = (check["id"] for check in self.world.checks
-                        if check["id"] > BASE_ID + 195 and check["job"] == "MRD"
-                        and self.world.locations[check["id"]].can_reach(self.multiworld.state))
-            for zone in self.world.region_keys:
-                if zone != WEST:
-                    self.placement[next(openings)] = zone
+            self.western_check = self.multiworld.get_location("Brutal Strength", 1).address
+            self.placement.update({
+                self.western_check: WEST,
+                BASE_ID + 3: "Lower La Noscea",
+                self.world.envoy: "Ul'dah",
+            })
+            if "Western Thanalan" in self.world.region_keys:
+                self.placement[quest_check_id(66210)] = "Western Thanalan"
+            if "Central Shroud" in self.world.region_keys:
+                self.placement[BASE_ID + 60] = "Central Shroud"
 
     def add_sampled_placements(self):
         last_level = self.world.dungeons[-1][4]
@@ -743,10 +747,48 @@ class ProgressionTests(unittest.TestCase):
             self.validate()
 
     def test_zone_key_cannot_be_behind_its_own_gate(self):
-        del self.placement[BASE_ID + 3]
+        del self.placement[self.western_check]
         self.placement[BASE_ID + 6] = WEST
         with self.assertRaisesRegex(ValueError, "unreachable placement"):
             self.validate()
+
+    def test_reachable_zone_reward_cannot_arrive_before_entry_level(self):
+        del self.placement[self.western_check]
+        self.placement[BASE_ID + 5] = WEST
+        with self.assertRaisesRegex(ValueError, "combat job cap of 10 for Western La Noscea"):
+            self.validate()
+
+    def test_region_entry_requires_cap_parent_and_story(self):
+        self.setup_world(goal="dawntrail", starting_class="archer", fates=0,
+                         crafting_checks=0, gathering_checks=0, fishing_checks=0)
+        world = self.world
+        opening = world.locations[quest_check_id(world.route.intro)]
+        self.assertFalse(opening.item_rule(world.create_item("Tuliyollal")))
+        self.assertFalse(opening.item_rule(world.create_item("Northern Thanalan")))
+        caps = Counter({JOB_ITEMS["ARC"]: 2, "Mor Dhona": 1})
+        self.assertIn("cap of 40", world.native_unlock_problem("Northern Thanalan", set(), caps))
+        caps[JOB_ITEMS["ARC"]] = 17
+        self.assertIn("Old Sharlayan", world.native_unlock_problem("Tuliyollal", set(), caps))
+        caps["Old Sharlayan"] = 1
+        departure = quest_check_id(70289)
+        self.assertEqual(world.locations[departure].name, world.native_unlock_problem("Tuliyollal", set(), caps))
+        self.assertIsNone(world.native_unlock_problem("Tuliyollal", {departure}, caps))
+
+    def test_arr_region_routes_start_from_the_selected_capital(self):
+        for starter, nearby, travel_from, foreign in (
+            ("marauder", "Lower La Noscea", "Limsa Lominsa", "Gridania"),
+            ("archer", "North Shroud", "Gridania", "Ul'dah"),
+            ("gladiator", "Western Thanalan", "Ul'dah", "Limsa Lominsa"),
+        ):
+            with self.subTest(starter=starter):
+                self.setup_world(goal="ultima_weapon", starting_class=starter,
+                                 crafting_checks=0, gathering_checks=0, fishing_checks=0)
+                world = self.world
+                self.assertEqual(world.region_access[nearby][1], travel_from)
+                self.assertIsNone(world.native_unlock_problem(nearby, set(), Counter()))
+                caps = Counter({JOB_ITEMS[world.route.job]: 2})
+                self.assertIsNotNone(world.native_unlock_problem(foreign, set(), caps))
+                self.assertIsNone(world.native_unlock_problem(foreign, {world.envoy}, caps))
 
     def test_reachable_job_reward_cannot_arrive_before_native_requirement(self):
         del self.placement[JOB_QUEST]

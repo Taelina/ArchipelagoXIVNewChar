@@ -31,7 +31,7 @@ def verify_multiworld(generate, output_world, work):
     from worlds.ffxiv_new_char import JOB_TRACK_BY_ITEM
     from worlds.ffxiv_new_char.catalog import NATIVE_REQUIREMENTS
 
-    starters = ("marauder", "arcanist", "conjurer")
+    starters = ("marauder", "gladiator", "conjurer")
     scenarios = (
         (1, ("pre_stormblood", "pre_heavensward", "pre_shadowbringers")),
         (7, ("pre_evercold", "shadowbringers", "endwalker")),
@@ -54,7 +54,7 @@ FFXIV New Character:
   progression_balancing: 50
 """, encoding="utf-8")
         sys.argv[1:] = ["--player_files_path", str(players), "--outputpath", str(case / "output"),
-                        "--seed", str(seed_number)]
+                        "--seed", str(seed_number), "--spoiler", "0"]
         args, seed = generate.main()
         multiworld = output_world.main(args, seed)
         for world, goal in zip(multiworld.get_game_worlds("FFXIV New Character"), goals, strict=True):
@@ -71,6 +71,8 @@ FFXIV New Character:
             for item in remote
         ):
             raise RuntimeError(f"Three-player seed {seed_number}: missing cross-world duty or job rewards")
+        if not any(item.name in multiworld.worlds[item.player].region_keys for item in remote):
+            raise RuntimeError(f"Three-player seed {seed_number}: missing cross-world region rewards")
         print(f"Verified three-player seed {seed_number}: {len(remote)} cross-world rewards", flush=True)
 
 
@@ -122,6 +124,9 @@ def main():
         cases = [(goal, "default", "marauder", "all") for goal in goals]
         cases.extend((goal, "no-production", "marauder", "all")
                      for goal in ("ultima_weapon", "pre_evercold") if goal in goals)
+        cases.extend((goal, "sparse", starter, "all")
+                     for goal in ("ultima_weapon", "pre_heavensward") if goal in goals
+                     for starter in ("marauder", "archer", "gladiator"))
         if "pre_heavensward" in goals:
             cases.append(("pre_heavensward", "extreme-and-savage", "marauder", "all"))
         if "pre_shadowbringers" in goals:
@@ -133,11 +138,11 @@ def main():
             ))
             cases.append(("shadowbringers", "job-lists", "arcanist", "all"))
         for goal, variant, starter, job_preset in cases:
-            production = variant != "no-production"
+            production = variant not in ("no-production", "sparse")
             high_difficulty = variant == "extreme-and-savage"
             ultimate = variant == "ultimate"
-            label = f"{goal} ({variant})"
-            case = Path(work) / f"{goal}-{variant}"
+            label = f"{goal} ({variant}, {starter})"
+            case = Path(work) / f"{goal}-{variant}-{starter}"
             players = case / "players"
             players.mkdir(parents=True)
             difficulty_options = "  extreme_duties: true\n  savage_duties: true\n" if high_difficulty else ""
@@ -151,7 +156,7 @@ FFXIV New Character:
   job_preset: {job_preset}
   goal: {goal}
   extra_dungeons: 0
-  fates_per_zone: 2
+  fates_per_zone: {0 if variant == "sparse" else 2}
   crafting: {str(production).lower()}
   gathering: {str(production).lower()}
   fishing: {str(production).lower()}
@@ -162,11 +167,11 @@ FFXIV New Character:
   crafting_gathering_progression: false
   recipe_level_unlocks: true
   gathering_target_unlocks: true
-  optional_duty_preset: all
+  optional_duty_preset: {"none" if variant == "sparse" else "all"}
 {difficulty_options}{job_options}""", encoding="utf-8")
-            seed_number = 2 if goal == "pre_heavensward" else 1
+            seed_number = 48 if variant == "sparse" else 2 if goal == "pre_heavensward" else 1
             sys.argv[1:] = ["--player_files_path", str(players), "--outputpath", str(case / "output"),
-                            "--seed", str(seed_number)]
+                            "--seed", str(seed_number), "--spoiler", "0"]
             ap_args, seed = Generate.main()
             multiworld = Main.main(ap_args, seed)
             world = multiworld.worlds[1]

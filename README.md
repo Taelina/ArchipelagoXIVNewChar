@@ -106,6 +106,8 @@ MSQ, FATE, and duty checks can use any enabled combat job with the required unlo
 
 The full ARR goals include all 17 field zones and the 25 base-game main Aetherytes. The pre-Heavensward goal adds the Gold Saucer and Wolves' Den Pier Aetherytes and the three original housing ward entrance quests. Housing districts have Aethernet shards. The attunement checks cover main teleport crystals. The short prototype applies the same quota to its smaller set of field zones.
 
+Region rewards require an unlocked combat job with enough randomized level cap for entry, a route from the selected starting city through unlocked regions, and any native story or travel prerequisite. For example, Northern Thanalan requires a cap of 40, and Tuliyollal requires a cap of 90 and the Dawntrail departure from Old Sharlayan. The generator verifies reward timing again after multiworld progression balancing.
+
 Set `fates_per_zone` to one number from 0 to 20. The same quota applies to every field zone in the seed. It defaults to 3, and 0 disables FATE checks everywhere. A successful personal FATE completion fills one slot in its zone, and repeats count.
 
 ```yaml

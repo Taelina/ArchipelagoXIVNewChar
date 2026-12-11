@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from graphlib import TopologicalSorter
 import logging
@@ -30,6 +31,7 @@ from .production import GATHER_PERMITS, PRODUCTION_KINDS, RECIPE_BANDS, producti
 from .quest_catalog import (
     CLASS_UPGRADES, CRAFTING_JOBS, GATHERING_JOBS, GUILDS, JOB_ALIASES, START_ROUTES, add_quests, quest_check_id,
 )
+from .region_access import QUEST_TRAVEL, region_access
 from .shadowbringers import (
     LUNAR_IFRIT_QUEST, SHB_BASE_OPTIONALS, SHB_DUTIES, SHB_JOB_START, SHB_JOB_UNLOCK_QUEST,
     SHB_OPTIONAL_DUNGEONS, SHB_OPTIONAL_DUTIES, SHB_OPTIONAL_RAIDS, SHB_OPTIONAL_TRIALS,
@@ -514,6 +516,11 @@ class FFXIVWorld(World):
             sources.update({zone: parent for zone, parent in DT_SOURCES.items() if zone in zones})
         zones.update(sources.values())
         self.region_keys = {zone: ITEMS[zone] for zone in sorted(zones - self.route.open_regions)}
+        check_ids = {check["id"] for check in self.checks}
+        self.region_access = {zone: region_access(zone, sources, self.route, self.options.grand_company.value, check_ids)
+                              for zone in self.region_keys}
+        self.region_jobs = frozenset(regular_jobs)
+        sources.update({zone: parent for zone, (_, parent, _) in self.region_access.items() if parent in zones})
         self.regions = {}
         for zone in sorted(zones):
             region = Region(zone, self.player, self.multiworld)
@@ -539,6 +546,9 @@ class FFXIVWorld(World):
                 entrance = zone
             if (guild_key := self.region_keys.get(check.get("guild_region"))) is not None and guild_key not in check["items"]:
                 check["items"].append(guild_key)
+            travel_key = self.region_keys.get(QUEST_TRAVEL.get(check["id"]))
+            if travel_key is not None:
+                check["items"].append(travel_key)
             required_zone = entrance
             while required_zone is not None:
                 if (key := self.region_keys.get(required_zone)) is not None and key not in check["items"]:
@@ -628,6 +638,28 @@ class FFXIVWorld(World):
         duty_keys = {name: code for name, (code, _) in NATIVE_REQUIREMENTS.items()
                      if code in by_id}
         track_keys = {JOB_ITEMS[job]: job for job in self.job_caps if job != self.route.job}
+        # A local check can award the region if reaching it proves the travel
+        # route and combat cap were already available. Completing that check
+        # can itself satisfy the story milestone.
+        eligible_region_rewards = {}
+        region_rules = {self.region_keys[zone]: data for zone, data in self.region_access.items()}
+        for code, (items, levels, _) in requirements.items():
+            level = max((value for jobs, value in levels.items()
+                         if jobs and self.region_jobs.issuperset(jobs)), default=0)
+            milestones = self.required_checks[code] | {code}
+            for item in items & region_rules.keys():
+                entry, _, milestone = region_rules[item]
+                level = max(entry, level)
+                if milestone is not None:
+                    milestones.update(self.required_checks[milestone])
+                    milestones.add(milestone)
+            level = max(5, (level + 4) // 5 * 5)
+            eligible_region_rewards[code] = {
+                zone for zone, (entry, parent, milestone) in self.region_access.items()
+                if level >= entry and self.region_keys[zone] not in items
+                and (parent not in self.region_keys or self.region_keys[parent] in items)
+                and (milestone is None or milestone in milestones)
+            }
 
         def allows_item(item, code):
             if (by_id[code].get("beastmaster") and item.advancement
@@ -641,6 +673,8 @@ class FFXIVWorld(World):
                 return False
             if item.player != self.player:
                 return True
+            if item.name in self.region_keys:
+                return item.name in eligible_region_rewards[code]
             if item.name in self.production_permits:
                 return item.code not in requirements[code][0]
             if item.name in duty_keys:
@@ -687,6 +721,16 @@ class FFXIVWorld(World):
         return self.random.choice(tuple(TRAPS))
 
     def native_unlock_problem(self, name, proven, received):
+        if name in self.region_access:
+            level, parent, milestone = self.region_access[name]
+            if not any(received[JOB_ITEMS[job]] >= self.cap_items_required(job, level)
+                       for job in self.region_jobs):
+                return f"a combat job cap of {level} for {name}"
+            if parent in self.region_keys and not received[parent]:
+                return f"travel access to {parent}"
+            if milestone is not None and milestone not in proven:
+                return self.locations[milestone].name
+            return None
         if name in NATIVE_REQUIREMENTS:
             required, description = NATIVE_REQUIREMENTS[name]
             return None if required in proven else description
@@ -703,19 +747,95 @@ class FFXIVWorld(World):
             return f"access to {guild}"
         return None
 
+    def native_reward_names(self):
+        return NATIVE_REQUIREMENTS.keys() | self.region_keys.keys() | (
+            JOB_TRACK_BY_ITEM.keys() - {JOB_ITEMS[self.route.job]}
+        )
+
+    def prefill_travel(self):
+        state = self.multiworld.state.copy()
+        names = self.region_keys.keys() | set(self.duty_unlocks)
+        local = [item for item in self.multiworld.itempool if item.player == self.player
+                 and item.name not in self.options.non_local_items.value]
+        keys = [item for item in local if item.name in names]
+        caps = [item for item in local if item.name == JOB_ITEMS[self.route.job]]
+        # Leave enrollment checks available for the first job item. Most later
+        # checks on that job's track cannot be used to place the first copy.
+        enrollment = {self.armory, *(quest_check_id(quest) for job, quest in STANDALONE_JOB_QUESTS.items()
+                                     if job in self.job_caps)}
+        locations = sorted(location for location in self.multiworld.get_unfilled_locations(self.player)
+                           if location.address not in enrollment)
+        self.random.shuffle(locations)
+        self.random.shuffle(keys)
+        location_order = {location: index for index, location in enumerate(locations)}
+        available_locations = set(locations)
+        eligible = {item.name: {location for location in locations
+                                if location.can_fill(state, item, check_access=False)}
+                    for item in keys}
+        # Reserve the first two city visits in story order. If the envoy's
+        # reward opens the second city first, its introductory checks can
+        # consume the only available slot for a field needed by the MSQ.
+        first_city = "Gridania" if self.route.capital == "Ul'dah" else "Ul'dah"
+        second_city = "Gridania" if self.route.capital == "Limsa Lominsa" else "Limsa Lominsa"
+        call_of_sea = quest_check_id(66209 if self.route.capital == "Ul'dah" else 66210)
+        city_checks = {first_city: self.envoy, second_city: call_of_sea}
+        for name, code in city_checks.items():
+            if (location := self.locations.get(code)) in eligible.get(name, ()):
+                eligible[name] = {location}
+        # These attunements provide a slot even when the foreign opening
+        # branch and FATE checks are disabled.
+        bridge_checks = {
+            "Western La Noscea": BASE_ID + 5,
+            "Central Shroud": BASE_ID + 31,
+            "Eastern Thanalan": BASE_ID + 34,
+        }
+        travel_checks = city_checks | bridge_checks
+        travel_checks.update({item.name: NATIVE_REQUIREMENTS[item.name][0]
+                              for item in keys if item.name in NATIVE_REQUIREMENTS})
+        reserved_checks = {}
+        for item in keys:
+            if (location := self.locations.get(travel_checks.get(item.name))) in eligible[item.name]:
+                reserved_checks[location] = item
+        early_fields = {route.field for route in START_ROUTES.values()}
+        placed = set()
+        while keys:
+            reachable = {location for location in available_locations if location.can_reach(state)}
+            slots = {item.name: {location for location in eligible[item.name] & reachable
+                                 if reserved_checks.get(location, item) is item}
+                     for item in keys}
+            available = [item for item in keys if slots[item.name]]
+            if available:
+                item = min(available, key=lambda item: (len(slots[item.name]), item.name not in early_fields))
+                demand = Counter(location for candidates in slots.values() for location in candidates)
+                location = min(slots[item.name], key=lambda location: (demand[location], location_order[location]))
+                keys.remove(item)
+                reserved_checks.pop(self.locations.get(travel_checks.get(item.name)), None)
+            elif caps and (location := min((location for location in reachable if location not in reserved_checks
+                                            and location.can_fill(state, caps[-1], check_access=False)),
+                                           key=location_order.__getitem__, default=None)):
+                item = caps.pop()
+            else:
+                break
+            self.multiworld.push_item(location, item, collect=False)
+            self.multiworld.itempool.remove(item)
+            state.collect(item, True, location)
+            available_locations.remove(location)
+            placed.add(location)
+        return placed
+
     @classmethod
     def stage_pre_fill(cls, multiworld):
+        transit_locations = set().union(*(world.prefill_travel() for world in multiworld.get_game_worlds(cls.game)))
         if multiworld.players < 2:
             return
         # A local rule can prove native prerequisites from the check itself.
         # Archipelago's reverse fill cannot prove that timing for a remote check.
         reserved = {
-            world.player: (NATIVE_REQUIREMENTS.keys() | (JOB_TRACK_BY_ITEM.keys() - {JOB_ITEMS[world.route.job]}))
-            - world.options.non_local_items.value
+            world.player: world.native_reward_names() - world.options.non_local_items.value
             for world in multiworld.get_game_worlds(cls.game)
         }
         locations = set(multiworld.get_unfilled_locations())
-        multiworld.ffxiv_native_reservations = reserved, locations
+        multiworld.ffxiv_native_reservations = reserved, locations | transit_locations
         for location in locations:
             rule = location.item_rule
             location.item_rule = lambda item, player=location.player, rule=rule: (
@@ -733,7 +853,8 @@ class FFXIVWorld(World):
 
         worlds = {world.player: world for world in multiworld.get_game_worlds(cls.game)}
         reached = {player: set() for player in worlds}
-        received = {player: {item.name for item in multiworld.precollected_items[player]} for player in worlds}
+        received = {player: Counter(item.name for item in multiworld.precollected_items[player]) for player in worlds}
+        native_rewards = {player: world.native_reward_names() for player, world in worlds.items()}
         movable = {location for location in locations
                    if not location.locked and location.progress_type == LocationProgressType.DEFAULT}
         remaining = set(multiworld.get_filled_locations())
@@ -756,10 +877,7 @@ class FFXIVWorld(World):
                 if owner and owner.native_unlock_problem(item.name, reached[item.player], received[item.player]):
                     continue
                 eligible.append(location)
-                if owner and (
-                    item.name in NATIVE_REQUIREMENTS
-                    or item.name in JOB_TRACK_BY_ITEM and item.name != JOB_ITEMS[owner.route.job]
-                ):
+                if owner and item.name in native_rewards[item.player]:
                     native.append(location)
 
             multiworld.random.shuffle(eligible)
@@ -780,23 +898,27 @@ class FFXIVWorld(World):
                 if location.player in worlds:
                     reached[location.player].add(location.address)
 
-            # A duty's own unlock check often holds its key. A remote check in
-            # the next sphere can carry that key if it opens without the keys
-            # being moved. Keep the local reward when no such check is available.
-            duty_keys = [location for location in sorted(sphere & movable)
-                         if location.item.player == location.player and location.player in worlds
-                         and location.item.name in NATIVE_REQUIREMENTS
-                         and location.item.name not in worlds[location.player].options.local_items.value
-                         and NATIVE_REQUIREMENTS[location.item.name][0] in reached[location.player]]
-            if duty_keys:
+            # A check that proves native access can grant its own unlock.
+            # To send that item from another world, use a later check that can
+            # be reached independently of the rewards being moved.
+            travel_keys = []
+            for location in sorted(sphere & movable):
+                item = location.item
+                owner = worlds.get(item.player)
+                if (owner and item.player == location.player
+                        and (item.name in owner.region_keys or item.name in NATIVE_REQUIREMENTS)
+                        and item.name not in owner.options.local_items.value
+                        and not owner.native_unlock_problem(item.name, reached[item.player], received[item.player])):
+                    travel_keys.append(location)
+            if travel_keys:
                 lookahead = state.copy()
-                for location in sphere.difference(duty_keys):
+                for location in sphere.difference(travel_keys):
                     lookahead.collect(location.item, True, location)
                 targets = sorted(location for location in remaining & movable
                                  if not (location.item.advancement or location.item.useful)
                                  and location.can_reach(lookahead))
                 multiworld.random.shuffle(targets)
-                for source in duty_keys:
+                for source in travel_keys:
                     for index, target in enumerate(targets):
                         if (target.player != source.player and target.item_rule(source.item)
                                 and source.item_rule(target.item)):
@@ -807,21 +929,36 @@ class FFXIVWorld(World):
             for location in sphere:
                 state.collect(location.item, True, location)
                 if location.item.player in worlds:
-                    received[location.item.player].add(location.item.name)
+                    received[location.item.player][location.item.name] += 1
         if moved:
             logging.info("FFXIV placed native-gated rewards across worlds in %d safe swaps.", moved)
 
     def fill_hook(self, progitempool, usefulitempool, filleritempool, fill_locations):
-        if self.multiworld.players == 1 and self.options.goal < ArrGoal.option_pre_stormblood:
-            return
         local_locations = [location for location in fill_locations if location.player == self.player]
         local_items = [item for item in progitempool if item.player == self.player]
         distinct_items = {item.name: item for item in local_items}
         allowed_counts = {name: sum(location.item_rule(item) for location in local_locations)
                           for name, item in distinct_items.items()}
-        # Restrictive fill takes items from the end. Reserve the limited slots
-        # for late duty and job keys before placing more flexible progression.
-        local_items.sort(key=lambda item: -allowed_counts[item.name])
+        travel_items = {name: item for name, item in distinct_items.items()
+                        if name in self.region_keys or name in self.duty_unlocks}
+        state = self.multiworld.state.copy()
+        for item in local_items:
+            if item.name not in travel_items:
+                state.collect(item, True)
+        ranks = {}
+        while travel_items:
+            reachable = [location for location in local_locations if location.can_reach(state)]
+            available = [name for name, item in travel_items.items()
+                         if any(location.item_rule(item) for location in reachable)]
+            if not available:
+                break
+            rank = len(ranks) + 1
+            for name in available:
+                ranks[name] = rank
+                state.collect(travel_items.pop(name), True)
+        # Reverse fill places later travel rewards first, keeping the earlier
+        # keys in its assumed inventory until their dependent keys are placed.
+        local_items.sort(key=lambda item: (ranks.get(item.name, 0), -allowed_counts[item.name]))
         ordered = iter(local_items)
         progitempool[:] = [next(ordered) if item.player == self.player else item for item in progitempool]
 
@@ -865,7 +1002,7 @@ class FFXIVWorld(World):
         beast_checks = {player: {check["id"] for check in multiworld.worlds[player].checks
                                  if check.get("beastmaster")} for player in players}
         reached = {player: set() for player in players}
-        received = {player: {item.name for item in multiworld.precollected_items[player]} for player in players}
+        received = {player: Counter(item.name for item in multiworld.precollected_items[player]) for player in players}
         unreachable = False
         for sphere in multiworld.get_spheres():
             if not sphere:
@@ -897,10 +1034,8 @@ class FFXIVWorld(World):
                 if location.player in players:
                     reached[location.player].add(location.address)
                 if location.item.player in players:
-                    received[location.item.player].add(location.item.name)
+                    received[location.item.player][location.item.name] += 1
         for player in players:
             for item in multiworld.precollected_items[player]:
-                if item.name in NATIVE_REQUIREMENTS or (
-                    item.name in JOB_TRACK_BY_ITEM and item.name != JOB_ITEMS[multiworld.worlds[player].route.job]
-                ):
+                if item.name in multiworld.worlds[player].native_reward_names():
                     raise ValueError(f"FFXIV progression: {item} cannot be used from starting inventory")

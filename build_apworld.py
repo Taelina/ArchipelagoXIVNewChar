@@ -14,7 +14,7 @@ with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         archive.write(source, source.relative_to(root))
     archive.writestr("archipelago.json", json.dumps({
         "game": "FFXIV New Character",
-        "world_version": "0.19.17",
+        "world_version": "0.19.18",
         "minimum_ap_version": "0.6.8",
         "version": 7,
         "compatible_version": 7,
