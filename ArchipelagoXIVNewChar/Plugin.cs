@@ -136,6 +136,7 @@ public sealed class Plugin : IDalamudPlugin
             attunement, dutyQueue);
         main = new MainWindow(this);
         serverBar = DtrBar.Get("Archipelago XIV");
+        serverBar.OnClick = _ => main.IsOpen = true;
         SetServerBar("Offline", "Open /apxiv to connect.");
         windows.AddWindow(main);
         Commands.AddHandler(Command, new CommandInfo((_, _) => main.Toggle())
@@ -326,7 +327,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         if (serverBarTooltip != tooltip)
         {
-            serverBar.Tooltip = new SeStringBuilder().AddText(tooltip).Build();
+            serverBar.Tooltip = new SeStringBuilder().AddText($"{tooltip}\nClick to open the Archipelago tracker.").Build();
             serverBarTooltip = tooltip;
         }
     }
